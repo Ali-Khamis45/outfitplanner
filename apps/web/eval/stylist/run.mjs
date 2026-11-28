@@ -57,7 +57,7 @@ async function main(mock) {
     await warm.arrayBuffer();
     const warmupMs = Math.round(performance.now() - warmStarted);
     const metadata = { run_id: runId, started_at: startedAt, mode: mock ? "mock" : "local-model", model: env.STYLIST_MODEL?.trim() || null,
-      pipeline: "v2.1", keep_alive: env.STYLIST_KEEP_ALIVE || "30m", legacy_scenarios_sha256: createHash("sha256").update(legacyText).digest("hex"), thinking: env.STYLIST_THINKING?.trim().toLowerCase() || "off", reasoning_effort: env.STYLIST_THINKING?.trim().toLowerCase() === "on" ? "model-default" : "none",
+      pipeline: "v2.1", prompt_version: "stylist-reason-2026-11-28-r3", keep_alive: env.STYLIST_KEEP_ALIVE || "30m", legacy_scenarios_sha256: createHash("sha256").update(legacyText).digest("hex"), thinking: env.STYLIST_THINKING?.trim().toLowerCase() || "off", reasoning_effort: env.STYLIST_THINKING?.trim().toLowerCase() === "on" ? "model-default" : "none",
       warmup_status: warm.status, warmup_ms: warmupMs,
       weather: mock ? "synthetic fixture" : "live Open-Meteo for legacy cohort; controlled synthetic forecasts for hard scenarios", fixture_version: FIXTURE_VERSION,
       scenarios_sha256: createHash("sha256").update(scenarioText).digest("hex"), source_revision: revision, source_dirty: sourceDirty, endpoint: BASE_URL + "/api/stylist/chat" };
@@ -82,7 +82,7 @@ async function main(mock) {
       await writeFile(path.join(reportDirectory, "report.md"), markdownReport(report));
       // Only synthetic evaluation outputs: each parsed model reason, including
       // rejected attempts, is kept separately from the status-only reports.
-      const review = results.flatMap(({ scenario: s, response }) => (response?.evaluation?.reason_samples ?? []).map(sample => ({ scenario_id: s.id, language: s.language, attempt: sample.attempt, reason: sample.reason, rating: null })));
+      const review = results.flatMap(({ scenario: s, response }) => (response?.evaluation?.reason_samples ?? []).map(sample => ({ scenario_id: s.id, language: s.language, attempt: sample.attempt, reason: sample.reason, items: scenarioWardrobe(s).items.filter(item => sample.item_ids?.includes(item.id)).map(({ id, name, type, colors, formality }) => ({ id, name, type, colors, formality })), rating: null })));
       await writeFile(path.join(reportDirectory, "reasons.jsonl"), review.map(row => JSON.stringify(row)).join("\n") + (review.length ? "\n" : ""), { mode: 0o600 });
     }
     const report = makeReport(metadata, results);

@@ -4,7 +4,7 @@ import { validateIntent } from "../../lib/stylist/intent.ts";
 import { record } from "../../lib/stylist/core.ts";
 import type { Wardrobe, WardrobeItem } from "../../lib/wardrobe/schema.ts";
 import type { Scenario, Check } from "./scoring.ts";
-import { arabicGlossaryMatches, formalClaimAllowed, reasonOccasionChecks, type OccasionKey } from "../../lib/stylist/reasonPolicy.ts";
+import { arabicGlossaryMatches, formalClaimAllowed, gapReasonAllowed, reasonOccasionChecks, type OccasionKey } from "../../lib/stylist/reasonPolicy.ts";
 
 // Scenario expectations are evaluation labels, not supplied to the model.
 export function expectedReasonOccasion(s: Scenario): OccasionKey {
@@ -32,6 +32,7 @@ export function reasonChecks(s: Scenario, wardrobe: Wardrobe, look: Record<strin
   return [
     check("reason_occasion", occasion.mentions && !occasion.other, "Mention the labelled occasion and no other detected occasion."),
     check("reason_formality_honesty", chosen.length >= 2 && formalClaimAllowed(reason, chosen), "Never call a low-formality selected item formal."),
+    check("reason_gap_honesty", gapReasonAllowed(reason, look.gap_note), "Do not claim full suitability when a gap is noted."),
     check("reason_arabic_glossary", chosen.length >= 2 && arabicGlossaryMatches(reason, chosen), "Bounded check for known mistranslations and conflicting glossary words.", s.language === "arz"),
   ];
 }

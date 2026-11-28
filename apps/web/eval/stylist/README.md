@@ -114,7 +114,7 @@ For future dates the explicit action saves an item-based plan through the existi
 
 ## v2.1: intent, deterministic filter, choice
 
-The first model call has a six-field intent schema: occasion_type, formality_min, formality_max, date, indoor_outdoor, language. It receives only the conversation, today's date/weekday and the application occasion taxonomy. No wardrobe candidates, evaluation labels or pre-parsed occasion/date answers enter this call. A schema-invalid intent gets one correction attempt. A schema-valid but semantically wrong intent is not silently replaced by the old regex parser.
+The first model call extracts intent_kind, occasion_type, formality_min, formality_max, date_expression, indoor_outdoor and language. It receives the conversation, today's date and the application occasion taxonomy. No wardrobe candidates, evaluation labels or pre-parsed occasion/date answers enter this call. A schema-invalid intent gets one correction attempt. A schema-valid but semantically wrong intent is not silently replaced by the old regex parser.
 
 The server then requests weather for the extracted date, applies formality and wear filters, and exposes only filtered IDs to the choice call. Within each slot, use the requested range, or the highest formality available if the range is empty; prefer fresh items, then highest eligible formality. Explicit longer wear exclusions remain hard constraints. Upper-layer warmth adds (capped at 5), with target 4 for forecast max <=15C, 1 for >=28C and 2 otherwise. Rain probability >=50% requires an available rain shell except for explicitly indoor requests. To prevent invalid cross-pairings, one optimal top/outer thermal group is selected, with fewer layers as the tie-breaker. Bottom candidates minimize warmth distance independently. At least one top and bottom survive the warmth filter; unavoidable mismatches generate a server-owned gap_note. Missing forecasts do not produce invented temperatures or warmth claims. No forecast means no outer layer is required.
 
@@ -127,6 +127,10 @@ Formality and warmth checks deliberately reuse the production filter in v2.1 and
 No messages or fixture wardrobe data were changed when adding labels. The raw scenario-file hash changes because labels are now part of the files. The two old strict-formality failures on gap fixtures remain expected. Reports contain only status/counts; extracted intent values and model text stay out of persisted reports.
 
 ## Reason review and location fallback
+
+In development, open `/dev/stylist-review` on the local server to review the latest completed local-model run. The page shows the synthetic request, selected items when captured, each reason attempt and its saved rating. Ratings and optional rewrites are stored in `ratings.json` beside the run, with scenario, attempt, model, prompt version and timestamp. Older exports did not capture selected items or prompt versions. Both files stay in the ignored results directory.
+
+The intent model extracts `date_expression` as `today`, `tomorrow`, `day_after`, `weekday:<name>`, `date:<ISO>` or `none`. The server resolves it using the fixed reference date; weekdays mean the next occurrence strictly after that date. Reports score the resolved date against the independently labelled scenario.
 
 The suite includes Arabic and English casual dinners with friends in `social-scenarios.json`. Its synthetic casual-only wardrobe checks that a suitable dinner does not receive a formality gap note.
 

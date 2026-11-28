@@ -7,8 +7,8 @@ import { eligibleItems, lookSchema, requestIntent, validateLook } from "../lib/s
 import { fixtureWardrobe } from "../eval/stylist/fixture.ts";
 import { evaluationWeather } from "../lib/stylist/evaluation.ts";
 import { requestDate, replyLanguage } from "../lib/stylist/dates.ts";
-import { explicitIndoorOutdoor } from "../lib/stylist/intent.ts";
-import { arabicItemLabels, arabicGlossaryMatches, formalClaimAllowed, reasonOccasionChecks } from "../lib/stylist/reasonPolicy.ts";
+import { explicitIndoorOutdoor, resolveDateExpression } from "../lib/stylist/intent.ts";
+import { arabicItemLabels, arabicGlossaryMatches, formalClaimAllowed, gapReasonAllowed, reasonOccasionChecks } from "../lib/stylist/reasonPolicy.ts";
 import { request } from "./local-api.mjs";
 import { completion, startMockModel, toolCall } from "./mock-stylist-model.mjs";
 
@@ -124,6 +124,14 @@ try {
   assert.equal(arabicGlossaryMatches("التيشيرت الكحلي مع البنطلون الزيتي مناسبين للقهوة.", [lowTop, pants]), true);
   for (const wrong of ["قميص كحلي", "البنطلون الموزي", "تيشيرت أزرق", "يناسبون القهوة"]) assert.equal(arabicGlossaryMatches(wrong, [lowTop, pants]), false, wrong);
   assert.equal(formalClaimAllowed("التيشيرت رسمي", [lowTop, pants]), false);
+  for (const phrase of ["لبس رسمي كامل للفرح", "لبس فورمال", "لبس شيك", "formal look", "smart outfit", "dressy look"]) assert.equal(formalClaimAllowed(phrase, [lowTop, pants]), false, phrase);
+  assert.equal(gapReasonAllowed("مناسب جداً للانترفيو", "gap"), false);
+  assert.equal(gapReasonAllowed("مريح للانترفيو", "gap"), true);
+  assert.equal(resolveDateExpression("weekday:thursday", "2026-11-19"), "2026-11-26");
+  assert.equal(resolveDateExpression("weekday:monday", "2026-11-19"), "2026-11-23");
+  assert.equal(resolveDateExpression("today", "2026-11-19"), "2026-11-19");
+  assert.equal(resolveDateExpression("day_after", "2026-12-31"), "2027-01-02");
+  assert.throws(() => resolveDateExpression("date:2026-02-31", "2026-11-19"));
   assert.deepEqual(reasonOccasionChecks("الطقم مريح للقهوة.", "coffee"), { mentions: true, other: false });
   assert.deepEqual(reasonOccasionChecks("مريح للقهوة والعشا.", "coffee"), { mentions: true, other: true });
   assert.deepEqual(reasonOccasionChecks("Comfortable sportswear for your walk.", "walk"), { mentions: true, other: false });

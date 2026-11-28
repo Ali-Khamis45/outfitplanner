@@ -14,6 +14,9 @@ export async function startMockModel(script, intentScript) {
       const isIntent = body.response_format?.json_schema?.name === "stylist_intent";
       const list = isIntent ? intentRequests : requests; list.push(body);
       const response = await (isIntent && intentScript ? intentScript : script)(body, list.length - 1);
+      if (isIntent && response?.choices?.[0]?.message?.content) {
+        try { const intent = JSON.parse(response.choices[0].message.content); if (typeof intent.date === "string" && !intent.date_expression) { intent.date_expression = `date:${intent.date}`; delete intent.date; response.choices[0].message.content = JSON.stringify(intent); } } catch { /* Preserve malformed mock replies. */ }
+      }
       if (response?.redirect) { res.writeHead(302, { Location: response.redirect }).end(); return; }
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(response));
     } catch { res.writeHead(500).end(); }

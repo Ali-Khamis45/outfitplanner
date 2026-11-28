@@ -43,7 +43,10 @@ export function reasonOccasionChecks(reason: unknown, expected: OccasionKey) {
   return { mentions, other: matched.some(key => key !== expected && !(key === "work" && (expected === "interview" || expected === "client"))) };
 }
 export function formalClaimAllowed(reason: unknown, items: WardrobeItem[]) {
-  return typeof reason === "string" && (!items.some(item => item.formality < 3) || !/رسم[ىي]|\bformal\b/i.test(reason));
+  return typeof reason === "string" && (!items.some(item => item.formality < 3 || arabicItemLabels(item).type_ar === "تيشيرت") || !/رسم[ىي]|فورمال|شيك|\b(?:formal|smart|dressy)\b/i.test(reason));
+}
+export function gapReasonAllowed(reason: unknown, gapNote: unknown) {
+  return typeof reason === "string" && (!gapNote || !/مناسب(?:ة|ين)?\s*(?:جدا|جدًا|تماما|تمامًا|لل|للانترفيو)|مثال[ىي]|\b(?:perfect|ideal|fully suitable|meets? (?:all|the) requirements)\b/i.test(reason));
 }
 // Explicitly flag known mistranslations and glossary words that contradict the
 // selected items. This bounded check cannot recognise every possible synonym.
