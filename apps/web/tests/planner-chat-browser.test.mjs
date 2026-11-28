@@ -1,3 +1,4 @@
+import { browserBase, browserPort } from "./browser-config.mjs";
 // Owns its mock model, disposable wardrobe, Next server (:3100), and browser.
 // Never connects to or terminates an existing app server.
 import assert from "node:assert/strict";
@@ -13,10 +14,10 @@ import { localDate } from "../lib/planner/dates.ts";
 import { completion, startMockModel, toolCall } from "./mock-stylist-model.mjs";
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const base = "http://127.0.0.1:3100", today = localDate();
+const base = browserBase, today = localDate();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Refuse occupied port; never reuse or kill someone else's process.
-await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once("error", reject); probe.listen(3100, () => probe.close(resolve)); });
+await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once("error", reject); probe.listen(browserPort, () => probe.close(resolve)); });
 const root = await mkdtemp(path.join(os.tmpdir(), "planner-chat-browser-"));
 const outputs = path.join(root, "outputs"), profile = path.join(root, "chrome");
 const artifacts = path.join(app, ".next-sprint-6c-browser");
@@ -46,7 +47,7 @@ try {
     return completion("The navy tee and moss pants work well for a relaxed coffee break.");
   });
   const nextCli = path.resolve(app, "../../node_modules/next/dist/bin/next");
-  next = spawn(process.execPath, [nextCli, "dev", "--hostname", "127.0.0.1", "--port", "3100"], { cwd: app, windowsHide: true, env: { ...process.env, NEXT_DIST_DIR: ".next-sprint-6c-dev", LOCAL_WARDROBE_OUTPUTS_DIR: outputs, STYLIST_BASE_URL: model.baseUrl, STYLIST_MODEL: "scripted-local-model", NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+  next = spawn(process.execPath, [nextCli, "dev", "--hostname", "127.0.0.1", "--port", String(browserPort)], { cwd: app, windowsHide: true, env: { ...process.env, NEXT_DIST_DIR: ".next-sprint-6c-dev", LOCAL_WARDROBE_OUTPUTS_DIR: outputs, STYLIST_BASE_URL: model.baseUrl, STYLIST_MODEL: "scripted-local-model", NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", "pipe", "pipe"] });
   next.stdout.on("data", bytes => logs.push(String(bytes))); next.stderr.on("data", bytes => logs.push(String(bytes)));
   next.on("error", error => logs.push(error.message));
   let ready = false;
@@ -56,7 +57,7 @@ try {
     await pause(400);
   }
   assert.ok(ready, "isolated server ready: " + logs.join(""));
-  console.log("Isolated Next server ready on :3100");
+  console.log(`Isolated Next server ready on :${browserPort}`);
   const browser = [process.env.CHROME_PATH, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "/usr/bin/chromium"].filter(Boolean).find(existsSync);
   assert.ok(browser, "Set CHROME_PATH to a Chromium browser");
   chrome = spawn(browser, ["--headless", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
@@ -118,7 +119,7 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.stylist-answer').length"), 1, "no invented replies after cap or disconnect");
   await send("Page.reload"); await waitFor("document.body.innerText.includes('Stylist model not connected yet')", "offline state on opening chat");
   assert.deepEqual(browserErrors, []);
-  console.log("PASS :3100 browser: planner persistence, seven days, navigation, outfit + manual selection, covered weather only, wear logging, try-on URLs, chat loop/chips/cards/thumbnails, six-round cap, offline env guidance, mobile layout");
+  console.log(`PASS :${browserPort} browser: planner persistence, seven days, navigation, outfit + manual selection, covered weather only, wear logging, try-on URLs, chat loop/chips/cards/thumbnails, six-round cap, offline env guidance, mobile layout`);
 } finally {
   socket?.close(); await stopOwned(chrome); await stopOwned(next); if (model && !modelClosed) await model.close();
   await writeFile(path.join(artifacts, "server.log"), logs.join("")).catch(() => {});

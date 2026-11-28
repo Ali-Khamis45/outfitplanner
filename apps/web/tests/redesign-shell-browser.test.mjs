@@ -1,10 +1,11 @@
+import { browserBase } from "./browser-config.mjs";
 import assert from "node:assert/strict";
 import { browserSession } from "./browser-session.mjs";
 const browser = await browserSession();
 const { send, evaluate, waitFor, screenshot } = browser;
 try {
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: "http://localhost:3100/wardrobe" });
+  await send("Page.navigate", { url: `${browserBase}/wardrobe` });
   await waitFor("document.querySelector('.desktop-nav a[aria-current=page]')?.textContent === 'Wardrobe'", "desktop navigation");
   assert.equal(await evaluate("document.querySelectorAll('.desktop-nav a').length"), 6);
   await waitFor("document.querySelector('.wardrobe-card') || document.querySelector('.wardrobe-error')", "wardrobe hydration");

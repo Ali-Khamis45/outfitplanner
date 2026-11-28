@@ -1,3 +1,4 @@
+import { browserBase, browserPort } from "./browser-config.mjs";
 ﻿// Owns an isolated server and browser; review reads and writes are intercepted.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -8,16 +9,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), base = "http://127.0.0.1:3102";
+const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), base = browserBase;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once("error", reject); probe.listen(3102, () => probe.close(resolve)); });
+await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once("error", reject); probe.listen(browserPort, () => probe.close(resolve)); });
 const tmp = await mkdtemp(path.join(os.tmpdir(), "stylist-review-test-"));
 const artifacts = path.join(app, ".next-review-test-artifacts");
 await mkdir(artifacts, { recursive: true });
 let next, chrome, socket;
 async function stop(child) { if (!child?.pid || child.exitCode !== null) return; if (process.platform === "win32") await new Promise(resolve => { const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); killer.once("exit", resolve); killer.once("error", resolve); }); else child.kill("SIGTERM"); }
 try {
-  next = spawn(process.execPath, [path.resolve(app, "../../node_modules/next/dist/bin/next"), "dev", "--hostname", "127.0.0.1", "--port", "3102"], { cwd: app, windowsHide: true, env: { ...process.env, NEXT_DIST_DIR: ".next-review-browser", NEXT_TELEMETRY_DISABLED: "1" }, stdio: "ignore" });
+  next = spawn(process.execPath, [path.resolve(app, "../../node_modules/next/dist/bin/next"), "dev", "--hostname", "127.0.0.1", "--port", String(browserPort)], { cwd: app, windowsHide: true, env: { ...process.env, NEXT_DIST_DIR: ".next-review-browser", NEXT_TELEMETRY_DISABLED: "1" }, stdio: "ignore" });
   let ready = false;
   for (let i = 0; i < 150; i++) { if (next.exitCode !== null) throw new Error("Review server exited"); try { if ((await fetch(base + "/dev/stylist-review", { signal: AbortSignal.timeout(1500) })).ok) { ready = true; break; } } catch {} await pause(300); }
   assert.ok(ready, "isolated review server starts");

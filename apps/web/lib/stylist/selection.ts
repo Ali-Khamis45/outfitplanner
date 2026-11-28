@@ -13,7 +13,7 @@ export function selectCandidates(items: WardrobeItem[], intent: Intent, forecast
   const weatherTarget = weather ? Number(weather.temperature_max_c) <= 15 ? 4 : Number(weather.temperature_max_c) >= 28 ? 1 : 2 : null;
   const target = intent.warmer ? Math.min(5, (weatherTarget ?? 2) + 1) : weatherTarget;
   const rain = !!weather && intent.indoor_outdoor !== "indoor" && Number(weather.precipitation_probability_percent) >= 50;
-  let allowNoOuter = true, warmthGap = false;
+  let allowNoOuter = true, tooWarm = false, tooCold = false, rainGap = false;
   if (target !== null && tops.length && bottoms.length) {
     // Select one optimal thermal group so EVERY cross-product of the enums is
     // valid. A union of optimal top/coat pairs could permit invalid pairings.
@@ -27,14 +27,19 @@ export function selectCandidates(items: WardrobeItem[], intent: Intent, forecast
     const lowerLoss = Math.min(...bottoms.map(i => Math.abs(i.warmth - target)));
     bottoms = bottoms.filter(i => Math.abs(i.warmth - target) === lowerLoss);
     if (intent.warmer) { const warmest = Math.max(...bottoms.map(i => i.warmth)); bottoms = bottoms.filter(i => i.warmth === warmest); }
-    warmthGap = best.loss > 0 || lowerLoss > 0 || rain && !outers.some(rainShell);
+    const upperWarmth = Math.min(5, best.top + best.outer);
+    tooWarm = upperWarmth > target || bottoms.some(item => item.warmth > target);
+    tooCold = upperWarmth < target || bottoms.some(item => item.warmth < target);
+    rainGap = rain && !outers.some(rainShell);
   } else { outers = []; }
   const all = [...tops, ...bottoms, ...outers];
   const formalGap = all.some(i => i.formality < intent.range[0] || i.formality > intent.range[1]);
   const recentGap = all.some(i => recentlyWorn(i, intent.today, intent.days));
   const ar = intent.language === "arz", notes = [];
   if (formalGap) notes.push(ar ? "دولابك مفيهوش قطع بدرجة الرسمية المطلوبة لكل جزء من الطقم؛ دي أعلى درجة متاحة، ومش معناها إن قطعة كاجوال بقت رسمية." : "Your wardrobe cannot meet the requested formality in every slot; these are the highest-formality available pieces. A casual piece is still casual.");
-  if (warmthGap && weather) notes.push(ar ? "القطع المتاحة مش مناسبة تمامًا لدرجة الحرارة أو المطر المتوقعين؛ ده أقرب اختيار متاح وممكن تحتاج طبقة أنسب للجو." : "The available pieces cannot fully match the forecast warmth or rain protection; this is the closest available combination and you may need a more suitable layer.");
+  if (tooWarm) notes.push(ar ? "القطع المتاحة أدفى من المناسب للجو المتوقع؛ دي أقرب اختيارات متاحة." : "The available pieces are warmer than suitable for the forecast; these are the closest available options.");
+  if (tooCold) notes.push(ar ? "القطع المتاحة أخف من المناسب للجو المتوقع؛ ممكن تحتاج طبقة أدفى." : "The available pieces are too light for the forecast; you may need a warmer layer.");
+  if (rainGap) notes.push(ar ? "مفيش جاكيت مناسب للمطر بين القطع المتاحة." : "No suitable rain layer is available among these pieces.");
   if (recentGap) notes.push(ar ? "مفيش بديل مناسب متلبسش قريب، فلازم نكرر قطعة اتلبست مؤخرًا." : "No suitable unworn alternative is available, so this repeats recently worn clothing.");
   return { tops, bottoms, outers, allowNoOuter, gap_note: notes.length ? notes.join(" ") : null, thermal: !!weather, target };
 }

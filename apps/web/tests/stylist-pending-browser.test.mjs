@@ -1,3 +1,4 @@
+import { browserBase } from "./browser-config.mjs";
 import assert from "node:assert/strict";
 import { browserSession } from "./browser-session.mjs";
 const browser = await browserSession();
@@ -26,7 +27,7 @@ try {
     };
   ` });
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await send("Page.navigate", { url: "http://localhost:3100/stylist" });
+  await send("Page.navigate", { url: `${browserBase}/stylist` });
   await waitFor("document.querySelector('#stylist-message') && window.__stylistReady", "chat hydration");
   assert.ok(await evaluate("window.__warmed"));
   await input("Help me pair a tee with pants.");

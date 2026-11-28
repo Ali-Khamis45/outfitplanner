@@ -5,6 +5,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+// Inspect only the rendered fitting-room viewport, independent of page layout.
+export async function renderedGarmentColours(send, evaluate) {
+  const shot = await send("Page.captureScreenshot", { format: "png" });
+  return evaluate(`(async () => { const image=new Image(); image.src='data:image/png;base64,${shot.data}'; await image.decode(); const c=document.createElement('canvas'); c.width=image.width; c.height=image.height; const ctx=c.getContext('2d'); ctx.drawImage(image,0,0); const rect=document.querySelector('.try-viewport').getBoundingClientRect(), width=Math.round(rect.width), height=Math.round(rect.height), pixels=ctx.getImageData(Math.round(rect.x),Math.round(rect.y),width,height).data; let red=0,blue=0,lowerBlue=0,lowerLight=0,minY=height,maxY=0; const redRows=[]; for(let i=0;i<pixels.length;i+=4){const r=pixels[i],g=pixels[i+1],b=pixels[i+2],y=Math.floor(i/4/width); if(r>150&&r>g*1.5&&r>b*1.6){red++;minY=Math.min(minY,y);maxY=Math.max(maxY,y);redRows.push(y);} if(b>r*1.25&&b>g*1.1){blue++;if(y>height/2)lowerBlue++;} if(y>height/2&&r>150&&g>150&&b>150)lowerLight++;} const mid=(minY+maxY)/2; return {red,blue,lowerBlue,lowerLight,redUpper:redRows.filter(y=>y<=mid).length,redLower:redRows.filter(y=>y>mid).length}; })()`);
+}
+
 export async function browserSession({ headed = false } = {}) {
   const browser = [process.env.CHROME_PATH, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "/usr/bin/chromium"].filter(Boolean).find(existsSync);
   assert.ok(browser, "Set CHROME_PATH to Chromium");

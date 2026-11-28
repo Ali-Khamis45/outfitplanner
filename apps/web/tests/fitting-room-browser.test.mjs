@@ -1,3 +1,4 @@
+import { browserBase } from "./browser-config.mjs";
 import assert from 'node:assert/strict';
 import { exampleWardrobe } from '../lib/wardrobe/schema.ts';
 import { browserSession } from './browser-session.mjs';
@@ -20,7 +21,7 @@ try {
       return original(input, init);
     };` });
   await resize(1440, 900);
-  await b.send('Page.navigate', { url: 'http://localhost:3100/try-on?gen=v5.3' });
+  await b.send('Page.navigate', { url: `${browserBase}/try-on?gen=v5.3` });
   await wait('document.querySelector(".try-viewport.ready") && document.querySelectorAll(".try-piece").length === 4', 'candidate fitting room');
   assert.equal(await b.evaluate('document.querySelector(".fit-heatmap input").checked'), false, 'heatmap default stays off');
   assert.equal(await b.evaluate('document.querySelector(".try-avatar-options [aria-pressed=true]").textContent'), 'Demo body');

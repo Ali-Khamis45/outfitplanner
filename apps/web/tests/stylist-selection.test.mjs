@@ -16,7 +16,13 @@ for (const top of selected.tops) for (const bottom of selected.bottoms) for (con
 assert.equal(selected.gap_note, null);
 assert.equal(selectionContains(selected, { top_id: "light", bottom_id: "lower-warm", outer_id: null }), false);
 const limited = selectCandidates(pieces.filter(i => i.warmth === 1), intent, cold);
-assert.equal(limited.tops.length, 1); assert.equal(limited.bottoms.length, 1); assert.match(limited.gap_note, /forecast warmth/);
+assert.equal(limited.tops.length, 1); assert.equal(limited.bottoms.length, 1); assert.match(limited.gap_note, /too light/);
+const hot = selectCandidates([item("blazer", "top", 4), item("pants-hot", "bottom", 4)], intent, { ...cold, temperature_max_c: 31 });
+assert.match(hot.gap_note, /warmer than suitable/); assert.doesNotMatch(hot.gap_note, /warmer layer/);
+const missingRain = selectCandidates([item("tee-only", "top", 2), item("pants-only", "bottom", 2)], intent, { ...cold, temperature_max_c: 21, precipitation_probability_percent: 80 });
+assert.match(missingRain.gap_note, /No suitable rain layer/);
+const arabicHot = selectCandidates([item("blazer-ar", "top", 4), item("pants-ar", "bottom", 4)], { ...intent, language: "arz" }, { ...cold, temperature_max_c: 31 });
+assert.match(arabicHot.gap_note, /أدفى/);
 const rainPieces = [item("tee", "top", 1), item("pants", "bottom", 2), { ...item("shell", "outerwear", 1), type: "rain shell" }];
 const rain = selectCandidates(rainPieces, intent, { ...cold, temperature_max_c: 21, precipitation_probability_percent: 90 });
 assert.equal(rain.allowNoOuter, false); assert.equal(rain.outers[0].id, "shell");

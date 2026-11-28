@@ -25,7 +25,7 @@ export function templateReason(items: WardrobeItem[], occasion: { ar: string; en
 
 export type OccasionKey = "coffee" | "presentation" | "interview" | "client" | "work" | "dinner" | "wedding" | "ceremony" | "gym" | "walk" | "travel" | "family" | "games" | "errands" | "casual" | "formal" | "sport" | "outing" | "everyday";
 const rules: [OccasionKey, RegExp, string, string, RegExp][] = [
-  ["presentation", /presentation|بريزنتيشن/i, "بريزنتيشن", "presentation", /بريزنتيشن|presentation/i],
+  ["presentation", /presentation|بر[يو]ز[يِ]?ن(?:تي|ي)?ش(?:ن|ون)/i, "بريزنتيشن", "presentation", /بر[يو]ز[يِ]?ن(?:تي|ي)?ش(?:ن|ون)|presentation/i],
   ["interview", /interview|انترفيو/i, "انترفيو", "interview", /انترفيو|interview/i],
   ["client", /client|عميل/i, "مقابلة العميل", "client meeting", /عميل|client/i],
   ["coffee", /coffee|قهو[ةه]/i, "القهوة", "coffee", /قهو[ةه]|coffee/i],
@@ -63,7 +63,18 @@ export function arabicPhraseWarnings(reason: unknown): string[] {
   if (typeof reason !== "string") return [];
   const normalise = (s: string) => s.normalize("NFKC").replace(/[\u064b-\u065f\u0670]/g, "");
   const text = normalise(reason);
-  return ["مجدين", "مكتوب", "زيته", "برتاحه", "راحت", "الصديق", "خياران", "أثناء", "قليلاً", "غائم", "مؤخرًا"].filter(word => new RegExp(`(?<![\\p{L}\\p{M}])${normalise(word)}(?![\\p{L}\\p{M}])`, "u").test(text));
+  const warnings = ["مجدين", "مكتوب", "زيته", "برتاحه", "راحت", "الصديق", "خياران", "أثناء", "قليلاً", "غائم", "مؤخرًا"].filter(word => new RegExp(`(?<![\\p{L}\\p{M}])${normalise(word)}(?![\\p{L}\\p{M}])`, "u").test(text));
+  if (/(?:^|[^\p{L}])(?:و?(?:أنا|انا|عندي|صحابي|لبستها|لبست|بلبس))(?![\p{L}])/u.test(text)) warnings.push("first_person");
+  if (/(?:الأبيض|الابيض|أبيض|ابيض)/u.test(text)) warnings.push("white_not_chalk");
+  if (/مريح(?:ة)?\s+للقعدة|مرتب(?:ة)?\s+وسهل(?:ة)?\s+الحركة/u.test(text)) warnings.push("filler");
+  return warnings;
+}
+// Weather facts belong in the server-generated note. Ignore the exact note
+// when a deterministic fallback includes it; reject unsupported weather prose.
+export function reasonWeatherAllowed(reason: unknown, weatherNote: string | null): boolean {
+  if (typeof reason !== "string") return false;
+  const text = (weatherNote ? reason.replace(weatherNote, "") : reason).replace(/جاكيت (?:ال)?مطر/gi, "").replace(/rain shell/gi, "");
+  return !/(?:[0-9٠-٩]|الجو|الطقس|حرار|درج[ةات]|بارد|باردة|البرد|ساقع|سقعة|حار|الحر|دفا|دافئ|دافي|شمس|مشمس|مطر|ممطر|سحاب|غائم|رياح|هوا|ثلج|شتا|شتاء|صيف|\b(?:weather|forecast|temperature|degrees?|cold|warm|hot|heat|rain(?:y)?|sun(?:ny)?|cloud(?:y)?|wind(?:y)?|snow|winter|summer)\b)/i.test(text);
 }
 export function gapReasonAllowed(reason: unknown, gapNote: unknown) {
   return typeof reason === "string" && (!gapNote || !/مناسب(?:ة|ين)?\s*(?:جدا|جدًا|تماما|تمامًا|لل|للانترفيو)|مثال[ىي]|\b(?:perfect|ideal|fully suitable|meets? (?:all|the) requirements)\b/i.test(reason));

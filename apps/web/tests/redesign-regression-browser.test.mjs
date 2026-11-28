@@ -1,9 +1,10 @@
+import { browserBase } from "./browser-config.mjs";
 import assert from "node:assert/strict";
 import { browserSession } from "./browser-session.mjs";
 
 const browser = await browserSession();
 const { send, evaluate, waitFor, screenshot } = browser;
-const navigate = route => send("Page.navigate", { url: `http://localhost:3100${route}` });
+const navigate = route => send("Page.navigate", { url: `${browserBase}${route}` });
 const select = (selector, value) => evaluate(`(() => { const e=document.querySelector(${JSON.stringify(selector)}); e.value=${JSON.stringify(value)}; e.dispatchEvent(new Event('change',{bubbles:true})); })()`);
 try {
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });

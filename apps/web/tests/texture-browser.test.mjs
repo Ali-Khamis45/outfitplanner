@@ -1,3 +1,4 @@
+import { browserBase } from "./browser-config.mjs";
 // Optional integration check: generate texture fixtures and start the web server, then run npm run test:texture-browser.
 // CHROME_PATH can point to a Chromium executable; TRY_ON_URL can override localhost:3000.
 import assert from "node:assert/strict";
@@ -41,7 +42,7 @@ try {
   }
   await send("Page.enable"); await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: `${process.env.TRY_ON_URL ?? "http://localhost:3000/try-on"}?texture-fixture=1${process.env.TEST_LEGACY === "1" ? "&gen=v5.2" : ""}` });
+  await send("Page.navigate", { url: `${process.env.TRY_ON_URL ?? `${browserBase}/try-on`}?texture-fixture=1${process.env.TEST_LEGACY === "1" ? "&gen=v5.2" : ""}` });
   await waitFor("!!document.querySelector('[aria-label=\"Top: Original\"]') && !document.body.innerText.includes('Preparing your fitting room')", "fixture scene");
   assert.equal(await evaluate("document.querySelector('[aria-label=\"Top: Original\"]').getAttribute('aria-pressed')"), "true");
   async function sampleFrame(points = [[397,270],[395,255],[395,290],[380,290]]) {

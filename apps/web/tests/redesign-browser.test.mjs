@@ -1,3 +1,4 @@
+import { browserBase } from "./browser-config.mjs";
 import assert from "node:assert/strict";
 import { exampleWardrobe } from "../lib/wardrobe/schema.ts";
 import { browserSession } from "./browser-session.mjs";
@@ -8,7 +9,7 @@ const browser = await browserSession();
 const { send, evaluate, waitFor, screenshot } = browser;
 const input = async (selector, value) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', {bubbles:true})); })()`);
 const select = async (selector, value) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.value=${JSON.stringify(value)}; el.dispatchEvent(new Event('change', {bubbles:true})); })()`);
-const navigate = async route => send("Page.navigate", { url: `http://localhost:3100${route}` });
+const navigate = async route => send("Page.navigate", { url: `${browserBase}${route}` });
 try {
   const injected = await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     const initial = ${JSON.stringify(fixture)};

@@ -1,3 +1,4 @@
+import { browserBase } from "./browser-config.mjs";
 // Optional integration check: start the web server first, then run npm run test:try-on-browser.
 // CHROME_PATH can point to a Chromium executable; TRY_ON_URL can override localhost:3000.
 import assert from "node:assert/strict";
@@ -76,7 +77,7 @@ try {
       return originalFetch(input, init);
     };` });
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: process.env.TRY_ON_URL ?? "http://localhost:3000/try-on" });
+  await send("Page.navigate", { url: process.env.TRY_ON_URL ?? `${browserBase}/try-on` });
   await waitFor("!!document.querySelector('.try-stage-loading') && getComputedStyle(document.querySelector('.try-viewport')).position === 'absolute'", "styled loading indicator");
   const initialStage = await evaluate("(() => { const r = document.querySelector('.try-stage').getBoundingClientRect(); return [r.width, r.height]; })()");
   let loaded = false;
@@ -90,8 +91,8 @@ try {
   if (process.env.TEST_REAL_CLAMPED === "1") {
     await waitFor("!!document.querySelector('[aria-label=\"Top fit\"] button[aria-label=\"S\"]:not(:disabled)')", "real shirt sizes");
     await evaluate("document.querySelector('[aria-label=\"Top fit\"] button[aria-label=\"S\"]').click()");
-    const optionsUrl = new URL('/api/size-garment?body=neutral&slot=top', process.env.TRY_ON_URL);
-    const generation = new URL(process.env.TRY_ON_URL).searchParams.get('gen');
+    const optionsUrl = new URL('/api/size-garment?body=neutral&slot=top', process.env.TRY_ON_URL ?? `${browserBase}/try-on`);
+    const generation = new URL(process.env.TRY_ON_URL ?? `${browserBase}/try-on`).searchParams.get('gen');
     if (generation) optionsUrl.searchParams.set('gen', generation);
     const options = await (await fetch(optionsUrl)).json(), selectedFit = options.find(option => option.size === 'S').fit;
     const expectedWarning = ['chest', 'waist', 'hips'].every(name => selectedFit.regions[name]?.clamped === true && selectedFit.regions[name]?.status === 'tight');
@@ -181,7 +182,7 @@ try {
     console.log(`${width}x${height}: canvas and renderer follow the stage`);
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: new URL("/lab", process.env.TRY_ON_URL ?? "http://localhost:3000/try-on").href });
+  await send("Page.navigate", { url: new URL("/lab", process.env.TRY_ON_URL ?? `${browserBase}/try-on`).href });
   if (process.env.TEST_FIT_SIZES === "1" || process.env.TEST_REAL_CLAMPED === "1") {
     await waitFor("!!document.querySelector('.lab-fit-controls input')", "lab fit controls");
     await evaluate("document.querySelector('.lab-fit-controls input').click()");

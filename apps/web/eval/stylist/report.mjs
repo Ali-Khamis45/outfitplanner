@@ -10,11 +10,12 @@ export function makeReport(metadata, results) {
   const reasonSources = { published: published.length, model, template, unknown: published.length - model - template, model_rate: published.length ? model / published.length : null, template_rate: published.length ? template / published.length : null };
   const warningCounts = {};
   for (const { response } of results) for (const word of response?.evaluation?.reason_warnings ?? []) warningCounts[word] = (warningCounts[word] ?? 0) + 1;
+  const warningRate = group => { const withWarnings = group.filter(({ response }) => (response?.evaluation?.reason_warnings ?? []).length > 0).length; return { with_warnings: withWarnings, published: group.length, rate: group.length ? withWarnings / group.length : null }; };
   const dateFailures = results.flatMap(({ scenario, response }) => {
     const expected = scenario?.intent_labels?.date, got = response?.evaluation?.intent?.date;
     return expected && got !== expected ? [{ id: scenario.id, expected, extracted: typeof got === "string" ? got : null }] : [];
   });
-  return { version: 2, ...metadata, status_only: true, summary: { ...summarize(results.map(result => result.score)), distinct_reasons: diversity(), distinct_arabic_reasons: diversity("arz"), reason_sources: reasonSources, arabic_phrase_warnings: warningCounts }, date_failures: dateFailures, results: results.map(result => {
+  return { version: 2, ...metadata, status_only: true, summary: { ...summarize(results.map(result => result.score)), distinct_reasons: diversity(), distinct_arabic_reasons: diversity("arz"), reason_sources: reasonSources, arabic_phrase_warnings: warningCounts, reason_warning_rate: warningRate(published), arabic_reason_warning_rate: warningRate(published.filter(({ scenario }) => scenario.language === "arz")) }, date_failures: dateFailures, results: results.map(result => {
     const { error, checks, quality_checks, intent_checks, first_intent_checks, ...score } = result.score;
     return { score: { ...score, reason_source: result.response?.reason_source ?? null, arabic_phrase_warnings: result.response?.evaluation?.reason_warnings ?? [], intent_checks: intent_checks?.map(({id,status})=>({id,status})), first_intent_checks: first_intent_checks?.map(({id,status})=>({id,status})), quality_checks: quality_checks?.map(({ id, status }) => ({ id, status })), request_error: !!error, checks: checks.map(({ id, status }) => ({ id, status })) }, ...(result.wardrobe_sha256 ? { wardrobe_sha256: result.wardrobe_sha256 } : {}) };
   }) };
@@ -56,6 +57,7 @@ export function markdownReport(report) {
   lines.push("", "## Reason diversity and dates", "",
     `Published reasons: model ${summary.reason_sources.model}/${summary.reason_sources.published}; template fallback ${summary.reason_sources.template}/${summary.reason_sources.published}; unknown ${summary.reason_sources.unknown}. No-card scenarios are excluded.`,
     `Arabic phrase warnings (published reasons, not failures): ${Object.entries(summary.arabic_phrase_warnings).map(([word, count]) => `${word}: ${count}`).join(", ") || "none"}.`,
+    `Published reasons with warnings: ${summary.reason_warning_rate.with_warnings}/${summary.reason_warning_rate.published}; Arabic: ${summary.arabic_reason_warning_rate.with_warnings}/${summary.arabic_reason_warning_rate.published}. Filler appeared in ${summary.arabic_phrase_warnings.filler ?? 0} published reasons.`,
     `Distinct published reasons: ${summary.distinct_reasons.distinct}/${summary.distinct_reasons.scenarios}; Arabic: ${summary.distinct_arabic_reasons.distinct}/${summary.distinct_arabic_reasons.scenarios}. Normalised for case, punctuation and whitespace; no-card scenarios are excluded.`, "",
     "| Scenario | Expected date | Extracted date |", "| --- | --- | --- |",
     ...report.date_failures.map(item => `| ${cell(item.id)} | ${cell(item.expected)} | ${cell(item.extracted ?? "missing")} |`),
