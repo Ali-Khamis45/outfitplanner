@@ -9,7 +9,7 @@ const script = fileURLToPath(new URL("../eval/stylist/build-sft.mjs", import.met
 try {
   for (const run of ["one", "two"]) await mkdir(path.join(root, run));
   const context = { language: "arz", occasion: "casual", wardrobe: [{ id: "t", type_ar: "تيشيرت" }] };
-  const row = (id, attempt = 1) => ({ scenario_id: id, attempt, reason: "original", choice_context: context, items: [{ id: "t" }], weather_note: null });
+  const row = (id, attempt = 1) => ({ scenario_id: id, attempt, reason: "original", choice_context: context, items: [{ id: "t" }, { id: "b" }], weather_note: null });
   await writeFile(path.join(root, "one", "reasons.jsonl"), [row("same"), row("five"), row("no-target"), { ...row("old"), choice_context: undefined }].map(JSON.stringify).join("\n"));
   await writeFile(path.join(root, "one", "ratings.json"), JSON.stringify([{ scenario_id: "same", attempt: 1, rater: "ali", rating: 2, better_wording: "rewrite" }, { scenario_id: "five", attempt: 1, rater: "ali", rating: 5, better_wording: "" }, { scenario_id: "no-target", attempt: 1, rater: "ali", rating: 3, better_wording: "" }, { scenario_id: "old", attempt: 1, rater: "ali", rating: 5, better_wording: "" }, { scenario_id: "five", attempt: 1, rater: "claude-draft", rating: 5, better_wording: "draft" }]));
   await writeFile(path.join(root, "two", "reasons.jsonl"), JSON.stringify(row("same", 2)));
@@ -21,6 +21,6 @@ try {
   const train = await read("train"), held = await read("held_out"), all = [...train, ...held];
   assert.deepEqual(all.map(x => x.messages[1].content).sort(), ["another", "original", "rewrite"]);
   assert.ok([train, held].some(split => split.some(x => x.messages[1].content === "rewrite") && split.some(x => x.messages[1].content === "another")), "scenario must stay in one split across runs");
-  assert.deepEqual(JSON.parse(all[0].messages[0].content).selected_item_ids, ["t"]);
+  assert.deepEqual(JSON.parse(all[0].messages[0].content).selected_item_ids, ["t", "b"]);
   console.log("PASS confirmed Ali targets, missing-context exclusion and scenario-held-out split");
 } finally { await rm(root, { recursive: true, force: true }); }
