@@ -206,7 +206,7 @@ The personal manifest is unchanged: it names the recommended size files, and tho
 | Web build (standard, from the main checkout at the sprint commit) | pass |
 | Production smoke (`production-asset-smoke.mjs`, `next start`) | pass: assets decode, and `?gen=v5.2` returns the default set |
 | Browser tests (Chromium, development server): `generation-merge`, `fitting-room`, `withheld-size`, `redesign-regression`, `redesign-shell`, `redesign`, `stylist-pending`, `try-on` | 8 / 8 pass |
-| `texture-browser` | **fails, not caused by this sprint.** It samples a fixed screen pixel (397, 270) for the red chest logo. Since the fitting-room redesign that pixel is background, and the test fails the same way on `main`'s code. A screenshot of the fixture scene shows the logo upright on the chest and the stripes level; `redesign-regression` checks the same logo and passes. The test's coordinates need updating (web, Codex). |
-| `planner-chat-browser` | not run: it needs port 3100, which another checkout's server held |
+| `texture-browser` | **Known failure, not caused by Sprint 3.7. Owner: Codex.** Accepted for the merge on 2026-11-28. It samples a fixed screen pixel (397, 270) for the red chest logo. Since the fitting-room redesign that pixel is background, and the test fails the same way on `main`'s code. A screenshot of the fixture scene shows the logo upright on the chest and the stripes level; `redesign-regression` checks the same logo and passes. The test's coordinates need updating. |
+| `planner-chat-browser` | **Not run; known, not caused by Sprint 3.7. Owner: Codex.** It is outside this sprint's scope (planner and chat are untouched) and needs port 3100, which Codex's server held. Accepted for the merge on 2026-11-28. |
 
 The browser tests address port 3100. Another checkout's server held it, so they were run from temporary copies pointed at port 3111, with no other change.
