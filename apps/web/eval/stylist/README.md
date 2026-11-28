@@ -132,6 +132,10 @@ No messages or fixture wardrobe data were changed when adding labels. The raw sc
 
 In development, open `/dev/stylist-review` on the local server to review the latest completed local-model run. The page shows the synthetic request, selected items when captured, each reason attempt and its saved rating. Ratings and optional rewrites are stored in `ratings.json` beside the run, with scenario, attempt, model, prompt version and timestamp. Older exports did not capture selected items or prompt versions. Both files stay in the ignored results directory.
 
+If a run has `claude-draft-ratings.json`, the review page opens the most recent such run by default and shows its suggestions separately from saved ratings; use “View latest run” to switch. Enter accepts an untouched suggestion; changing the score or wording saves an independent Ali rating. Only explicit saves write `ratings.json`, with `rater: "ali"` and an `accepted_from_draft` flag checked against the suggestion. Draft files are never copied into saved ratings automatically; no training-data exporter is provided here.
+
+Known non-words and MSA phrases are surfaced as warnings on review attempts and counted for published Arabic reasons in the report. Warnings do not reject a reason and cannot detect every dialect issue.
+
 The intent model extracts `date_expression` as `today`, `tomorrow`, `day_after`, `weekday:<name>`, `date:<ISO>` or `none`. The server resolves it using the fixed reference date; weekdays mean the next occurrence strictly after that date. Reports score the resolved date against the independently labelled scenario.
 
 The suite includes Arabic and English casual dinners with friends in `social-scenarios.json`. Its synthetic casual-only wardrobe checks that a suitable dinner does not receive a formality gap note.

@@ -8,7 +8,7 @@ import { fixtureWardrobe } from "../eval/stylist/fixture.ts";
 import { evaluationWeather } from "../lib/stylist/evaluation.ts";
 import { requestDate, replyLanguage } from "../lib/stylist/dates.ts";
 import { explicitIndoorOutdoor, resolveDateExpression } from "../lib/stylist/intent.ts";
-import { arabicItemLabels, arabicGlossaryMatches, formalClaimAllowed, gapReasonAllowed, reasonOccasionChecks } from "../lib/stylist/reasonPolicy.ts";
+import { arabicItemLabels, arabicGlossaryMatches, arabicPhraseWarnings, formalClaimAllowed, gapReasonAllowed, reasonOccasionChecks } from "../lib/stylist/reasonPolicy.ts";
 import { request } from "./local-api.mjs";
 import { completion, startMockModel, toolCall } from "./mock-stylist-model.mjs";
 
@@ -16,6 +16,8 @@ const root = await mkdtemp(path.join(os.tmpdir(), "stylist-pipeline-test-")), se
 const date = "2030-01-01", wardrobe = fixtureWardrobe(date), file = path.join(root, "wardrobe/wardrobe.json");
 const message = { context: { date, city: "Cairo" }, messages: [{ role: "user", content: "Choose a casual look in Cairo and log it worn today." }] };
 const options = { outputs: root, environment: "development", evaluation: true, weather: evaluationWeather };
+assert.deepEqual([1, 2, 3, 4, 5].map(n => wardrobe.items.find(item => item.id === `eval-top-${n}-fresh`).type), ["t-shirt", "t-shirt", "polo", "shirt", "blazer"]);
+assert.deepEqual([1, 2, 3, 4, 5].map(n => wardrobe.items.find(item => item.id === `eval-bottom-${n}-fresh`).type), ["joggers", "chinos", "chinos", "dress trousers", "dress trousers"]);
 async function model(script) { const server = await startMockModel(script, body => { const i = requestIntent(body.messages.at(-1).content, date); return completion(JSON.stringify({intent_kind:"recommend",occasion_type:i.occasion,formality_min:i.range[0],formality_max:i.range[1],date:i.date,indoor_outdoor:"unknown",language:i.language})); }); servers.push(server); return server; }
 const look = (body, changes = {}) => {
   const p = body.response_format.json_schema.schema.properties;
@@ -112,7 +114,7 @@ try {
   assert.equal(fraction.body.reason_source, "template"); assert.match(fraction.body.message, /about 26°C/);
   const arabicFailure = await model(body => completion(JSON.stringify(look(body, { language: "arz", reason: "لبس رسمي للقهوة" }))));
   const arabicFallback = await request(handlerFor(arabicFailure), { body: { ...message, messages: [{ role: "user", content: "طقم كاجوال للقهوة" }] } });
-  assert.equal(arabicFallback.body.reason_source, "template"); assert.match(arabicFallback.body.structured.reason, /تيشيرت كحلي وبنطلون زيتي/); assert.match(arabicFallback.body.structured.reason, /القهوة/);
+  assert.equal(arabicFallback.body.reason_source, "template"); assert.match(arabicFallback.body.structured.reason, /تيشيرت كحلي وبنطلون قماش زيتي/); assert.match(arabicFallback.body.structured.reason, /القهوة/);
   const unsafeItems = await model(body => completion(JSON.stringify(look(body, { top_id: "invented", reason: "formal" }))));
   assert.equal((await request(handlerFor(unsafeItems), { body: message })).body.status, "error", "a bad item never triggers fallback");
   assert.equal(result.body.reason_source, "model");
@@ -133,6 +135,16 @@ try {
   const lowTop = { ...wardrobe.items.find(item => item.category === "top"), type: "t-shirt", formality: 2, colors: [{ name: "navy", hex: "#1f2a44", share: 1 }] };
   const pants = { ...wardrobe.items.find(item => item.category === "bottom"), type: "trousers", colors: [{ name: "moss", hex: "#777f69", share: 1 }] };
   assert.deepEqual(arabicItemLabels(lowTop), { type_ar: "تيشيرت", colours_ar: ["كحلي"] });
+  for (const [type, label] of [["t-shirt", "تيشيرت"], ["polo", "بولو"], ["shirt", "قميص"], ["blazer", "بليزر"], ["chinos", "بنطلون قماش"], ["dress trousers", "بنطلون قماش"], ["joggers", "بنطلون رياضي"], ["rain shell", "جاكيت مطر"]]) assert.equal(arabicItemLabels({ ...lowTop, type }).type_ar, label, type);
+  const formalShirt = { ...lowTop, type: "shirt", template: null, formality: 4 };
+  const formalPants = { ...pants, type: "dress trousers", formality: 4 };
+  assert.equal(formalClaimAllowed("قميص وبنطلون قماش رسمي", [formalShirt, formalPants]), true);
+  assert.equal(formalClaimAllowed("تيشيرت رسمي", [{ ...lowTop, formality: 5 }, formalPants]), false);
+  assert.equal(arabicGlossaryMatches("قميص كحلي وبنطلون قماش زيتي", [formalShirt, formalPants]), true);
+  assert.equal(arabicGlossaryMatches("القميص الكحلي والبنطلون القماش الزيتي", [formalShirt, formalPants]), true);
+  assert.equal(arabicGlossaryMatches("القميص الكحلي والبنطلون الرياضي الزيتي", [formalShirt, formalPants]), false);
+  assert.equal(arabicGlossaryMatches("تيشيرت كحلي وبنطلون قماش زيتي", [formalShirt, formalPants]), false);
+  assert.deepEqual(arabicPhraseWarnings("مجدين مكتوب زيته برتاحه راحت الصديق خياران أثناء قليلاً غائم مؤخرًا"), ["مجدين", "مكتوب", "زيته", "برتاحه", "راحت", "الصديق", "خياران", "أثناء", "قليلاً", "غائم", "مؤخرًا"]);
   assert.equal(arabicGlossaryMatches("التيشيرت الكحلي مع البنطلون الزيتي مناسبين للقهوة.", [lowTop, pants]), true);
   for (const wrong of ["قميص كحلي", "البنطلون الموزي", "تيشيرت أزرق", "يناسبون القهوة"]) assert.equal(arabicGlossaryMatches(wrong, [lowTop, pants]), false, wrong);
   assert.equal(formalClaimAllowed("التيشيرت رسمي", [lowTop, pants]), false);

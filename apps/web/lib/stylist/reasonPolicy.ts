@@ -5,7 +5,9 @@ export function arabicItemLabels(item: WardrobeItem) {
   const type = item.type.trim().toLowerCase();
   const kind = /^(?:t-?shirt|tee)$/.test(type) || (type === "top" && item.template?.startsWith("tshirt")) ? "تيشيرت"
     : /^(?:trousers|pants|casual trousers)$/.test(type) ? "بنطلون"
-    : /^(?:shirt)$/.test(type) ? "قميص" : null;
+    : /^(?:chinos|dress trousers)$/.test(type) ? "بنطلون قماش"
+    : /^(?:joggers)$/.test(type) ? "بنطلون رياضي"
+    : type === "shirt" ? "قميص" : type === "polo" ? "بولو" : type === "blazer" ? "بليزر" : type === "rain shell" ? "جاكيت مطر" : null;
   return { type_ar: kind, colours_ar: item.colors.map(c => colours[c.name.trim().toLowerCase()]).filter((value): value is string => !!value) };
 }
 export function templateReason(items: WardrobeItem[], occasion: { ar: string; en: string }, language: "arz" | "en", weatherNote: string | null) {
@@ -13,7 +15,7 @@ export function templateReason(items: WardrobeItem[], occasion: { ar: string; en
   const names = items.map(item => {
     const labels = arabicItemLabels(item);
     if (language === "arz") return [labels.type_ar ?? (item.category === "top" ? "قطعة فوق" : item.category === "bottom" ? "قطعة تحت" : "طبقة"), labels.colours_ar.join(" و")].filter(Boolean).join(" ");
-    const type = labels.type_ar === "تيشيرت" ? "t-shirt" : labels.type_ar === "بنطلون" ? "trousers" : labels.type_ar === "قميص" ? "shirt" : item.category === "top" ? "top" : item.category === "bottom" ? "bottom" : "layer";
+    const type = ({ "تيشيرت": "t-shirt", "بنطلون": "trousers", "بنطلون قماش": "trousers", "بنطلون رياضي": "joggers", "قميص": "shirt", "بولو": "polo", "بليزر": "blazer", "جاكيت مطر": "rain shell" } as Record<string, string>)[labels.type_ar ?? ""] ?? (item.category === "top" ? "top" : item.category === "bottom" ? "bottom" : "layer");
     return [item.colors.map(c => englishColours[c.name.trim().toLowerCase()]).filter(Boolean).join(" and "), type].filter(Boolean).join(" ");
   });
   const clothes = language === "arz" ? names.join(" و") : names.join(", ").replace(/, ([^,]+)$/, " and $1");
@@ -55,7 +57,13 @@ export function reasonOccasionChecks(reason: unknown, expected: OccasionKey) {
   return { mentions, other: matched.some(key => key !== expected && !(key === "work" && (expected === "interview" || expected === "client"))) };
 }
 export function formalClaimAllowed(reason: unknown, items: WardrobeItem[]) {
-  return typeof reason === "string" && (!items.some(item => item.formality < 3 || arabicItemLabels(item).type_ar === "تيشيرت") || !/رسم[ىي]|فورمال|شيك|\b(?:formal|smart|dressy)\b/i.test(reason));
+  return typeof reason === "string" && (!items.some(item => item.formality < 3 || ["تيشيرت", "بنطلون رياضي"].includes(arabicItemLabels(item).type_ar ?? "")) || !/رسم[ىي]|فورمال|شيك|\b(?:formal|smart|dressy)\b/i.test(reason));
+}
+export function arabicPhraseWarnings(reason: unknown): string[] {
+  if (typeof reason !== "string") return [];
+  const normalise = (s: string) => s.normalize("NFKC").replace(/[\u064b-\u065f\u0670]/g, "");
+  const text = normalise(reason);
+  return ["مجدين", "مكتوب", "زيته", "برتاحه", "راحت", "الصديق", "خياران", "أثناء", "قليلاً", "غائم", "مؤخرًا"].filter(word => new RegExp(`(?<![\\p{L}\\p{M}])${normalise(word)}(?![\\p{L}\\p{M}])`, "u").test(text));
 }
 export function gapReasonAllowed(reason: unknown, gapNote: unknown) {
   return typeof reason === "string" && (!gapNote || !/مناسب(?:ة|ين)?\s*(?:جدا|جدًا|تماما|تمامًا|لل|للانترفيو)|مثال[ىي]|\b(?:perfect|ideal|fully suitable|meets? (?:all|the) requirements)\b/i.test(reason));
@@ -68,7 +76,12 @@ export function arabicGlossaryMatches(reason: unknown, items: WardrobeItem[]) {
   const allowed = items.map(arabicItemLabels);
   if (/قميص/.test(reason) && !allowed.some(item => item.type_ar === "قميص")) return false;
   if (/تيشيرت/.test(reason) && !allowed.some(item => item.type_ar === "تيشيرت")) return false;
-  if (/بنطلون/.test(reason) && !allowed.some(item => item.type_ar === "بنطلون")) return false;
+  if (/بولو/.test(reason) && !allowed.some(item => item.type_ar === "بولو")) return false;
+  if (/بليزر/.test(reason) && !allowed.some(item => item.type_ar === "بليزر")) return false;
+  if (/جاكيت (?:ال)?مطر/.test(reason) && !allowed.some(item => item.type_ar === "جاكيت مطر")) return false;
+  if (/بنطلون (?:ال)?قماش/.test(reason) && !allowed.some(item => item.type_ar === "بنطلون قماش")) return false;
+  if (/بنطلون (?:ال)?رياضي/.test(reason) && !allowed.some(item => item.type_ar === "بنطلون رياضي")) return false;
+  if (/بنطلون/.test(reason.replace(/بنطلون (?:ال)?(?:قماش|رياضي)/g, "")) && !allowed.some(item => item.type_ar === "بنطلون")) return false;
   for (const word of ["زيتي", "بيج", "رمادي", "أوف وايت", "كحلي غامق"]) if (reason.includes(word) && !allowed.some(item => item.colours_ar.includes(word))) return false;
   if (reason.includes("كحلي") && !allowed.some(item => item.colours_ar.includes("كحلي")) && !(reason.includes("كحلي غامق") && allowed.some(item => item.colours_ar.includes("كحلي غامق")))) return false;
   return true;
