@@ -4,6 +4,37 @@ import { validateIntent } from "../../lib/stylist/intent.ts";
 import { record } from "../../lib/stylist/core.ts";
 import type { Wardrobe, WardrobeItem } from "../../lib/wardrobe/schema.ts";
 import type { Scenario, Check } from "./scoring.ts";
+import { arabicGlossaryMatches, formalClaimAllowed, reasonOccasionChecks, type OccasionKey } from "../../lib/stylist/reasonPolicy.ts";
+
+// Scenario expectations are evaluation labels, not supplied to the model.
+export function expectedReasonOccasion(s: Scenario): OccasionKey {
+  if (s.id.startsWith("social-dinner") || /dinner/.test(s.id)) return "dinner";
+  if (/presentation|hard-mixed-ar|hard-gap-ar/.test(s.id)) return "presentation";
+  if (/interview|hard-gap-en/.test(s.id)) return "interview";
+  if (/client|hard-weekday-ar/.test(s.id)) return "client";
+  if (/coffee|conversation-another|conversation-warmer/.test(s.id)) return "coffee";
+  if (/wedding/.test(s.id)) return "wedding";
+  if (/ceremony/.test(s.id)) return "ceremony";
+  if (/family/.test(s.id)) return "family";
+  if (/weekend/.test(s.id)) return "games";
+  if (/gym/.test(s.id)) return "gym";
+  if (/walk|seafront/.test(s.id)) return "walk";
+  if (/travel/.test(s.id)) return "travel";
+  if (/rain-plan/.test(s.id)) return "errands";
+  if (/office|hard-cold|hard-rain|hard-mixed-en|hard-recent-ar/.test(s.id)) return "work";
+  if (/hard-recent-en|hard-while/.test(s.id)) return "casual";
+  return "everyday";
+}
+export function reasonChecks(s: Scenario, wardrobe: Wardrobe, look: Record<string, unknown>): Check[] {
+  const chosen = wardrobe.items.filter(item => [look.top_id, look.bottom_id, look.outer_id].includes(item.id));
+  const reason = look.reason, occasion = reasonOccasionChecks(reason, expectedReasonOccasion(s));
+  const check = (id: string, pass: boolean, detail: string, applicable = true): Check => ({ id, status: applicable ? pass ? "PASS" : "FAIL" : "N/A", detail });
+  return [
+    check("reason_occasion", occasion.mentions && !occasion.other, "Mention the labelled occasion and no other detected occasion."),
+    check("reason_formality_honesty", chosen.length >= 2 && formalClaimAllowed(reason, chosen), "Never call a low-formality selected item formal."),
+    check("reason_arabic_glossary", chosen.length >= 2 && arabicGlossaryMatches(reason, chosen), "Bounded check for known mistranslations and conflicting glossary words.", s.language === "arz"),
+  ];
+}
 
 // Historical v2 scoring retained for comparison; v2.1 dispatch below explicitly
 // shares production policy and reports intent accuracy separately.
@@ -59,7 +90,7 @@ function legacyQualityChecks(s: Scenario, wardrobe: Wardrobe, response: unknown,
 // These guarantees are conditional on the extracted intent, which is scored separately.
 export function qualityChecks(s: Scenario, wardrobe: Wardrobe, response: unknown, draft = false): Check[] {
   const data = record(response) ? response : {}, evaluation = record(data.evaluation) ? data.evaluation : {};
-  const checks = legacyQualityChecks(s, wardrobe, response, draft);
+  const checks = [...legacyQualityChecks(s, wardrobe, response, draft), ...reasonChecks(s, wardrobe, record(data.structured) ? data.structured : {})];
   if (evaluation.pipeline !== "v2.1") return checks;
   const look = record(data.structured) ? data.structured : {};
   try {

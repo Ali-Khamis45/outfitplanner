@@ -3,7 +3,7 @@ import type { Wardrobe } from "../../lib/wardrobe/schema.ts";
 import { validToolArguments } from "../../lib/stylist/toolValidation.ts";
 import type { ExtractedIntent } from "../../lib/stylist/intent.ts";
 import { validateIntent } from "../../lib/stylist/intent.ts";
-import { qualityChecks, intentChecks } from "./quality.ts";
+import { qualityChecks, intentChecks, reasonChecks } from "./quality.ts";
 import type { EvaluationContext } from "../../lib/stylist/evaluation.ts";
 
 export type Scenario = { id: string; language: "en" | "arz"; message: string; date: string; city: string; reference_date?: string; fixture?: "gap" | "recent" | "cold" | "rain" | "mixed" | "while"; forecast?: EvaluationContext["forecast"]; intent_labels?: ExtractedIntent; history?: { role: "user" | "assistant"; content: string }[]; previous?: { intent: ExtractedIntent; ids: string[] }; expect: {
@@ -57,9 +57,10 @@ export function scoreScenario(scenario: Scenario, wardrobe: Wardrobe, response: 
       { id: "warmer_follow_up", status: warmer ? "PASS" : "FAIL", detail: "Warmer follow-up must select warmer available pieces." },
       { id: "follow_up_excludes_previous", status: excludes ? "PASS" : "FAIL", detail: "A follow-up excludes the previous items." },
       { id: "no_wardrobe_for_noncard", status: expectedCard || !trace.some(c => c.name === "get_wardrobe") ? "PASS" : "FAIL", detail: "Non-card responses do not read the wardrobe." },
+      ...(expectedCard ? reasonChecks(scenario, wardrobe, look) : []),
     ];
-    const passed = checks.filter(c => c.status === "PASS").length, pass = passed === checks.length;
-    return { id: scenario.id, language: scenario.language, expected_kind: scenario.intent_labels!.intent_kind, status: pass ? "PASS" : "FAIL", checks, passed_checks: passed, applicable_checks: checks.length, score: passed / checks.length, tool_calls: 0, valid_tool_calls: 0, invalid_tool_calls: 0, latency_ms: Math.round(latencyMs), http_status: httpStatus, response_status: String(data.status ?? "missing"), tool_failures: trace.filter(c => c.ok !== true).length, validation_attempts: Number(evaluation.validation_attempts ?? 0), intent_attempts: Number(evaluation.intent_attempts ?? 0), context_reads: trace.length, intent_checks: labels, first_intent_checks: firstLabels, quality_checks: checks, quality_status: pass ? "PASS" : "FAIL", first_try_pass: pass && Number(evaluation.intent_attempts) === 1 && (!expectedCard || evaluation.first_validation_pass === true), first_try_validation_pass: Number(evaluation.intent_attempts) === 1 && (!expectedCard || evaluation.first_validation_pass === true) };
+    const passed = checks.filter(c => c.status === "PASS").length, applicable = checks.filter(c => c.status !== "N/A").length, pass = passed === applicable;
+    return { id: scenario.id, language: scenario.language, expected_kind: scenario.intent_labels!.intent_kind, status: pass ? "PASS" : "FAIL", checks, passed_checks: passed, applicable_checks: applicable, score: applicable ? passed / applicable : 0, tool_calls: 0, valid_tool_calls: 0, invalid_tool_calls: 0, latency_ms: Math.round(latencyMs), http_status: httpStatus, response_status: String(data.status ?? "missing"), tool_failures: trace.filter(c => c.ok !== true).length, validation_attempts: Number(evaluation.validation_attempts ?? 0), intent_attempts: Number(evaluation.intent_attempts ?? 0), context_reads: trace.length, intent_checks: labels, first_intent_checks: firstLabels, quality_checks: checks, quality_status: pass ? "PASS" : "FAIL", first_try_pass: pass && Number(evaluation.intent_attempts) === 1 && (!expectedCard || evaluation.first_validation_pass === true), first_try_validation_pass: Number(evaluation.intent_attempts) === 1 && (!expectedCard || evaluation.first_validation_pass === true) };
   }
   const known = new Map(wardrobe.items.map(item => [item.id, item]));
   const pipelineV2 = ["v2", "v2.1"].includes(String(evaluation.pipeline));

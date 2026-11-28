@@ -71,6 +71,13 @@ assert.equal(validToolArguments("show_on_avatar", { item_ids: [] }), false);
 assert.equal(validToolArguments("unknown", {}), false);
 const safeReport = JSON.stringify(makeReport({ thinking: "off" }, [{ score: { ...score(), error: "PRIVATE_ERROR" }, scenario: { message: "PRIVATE_PROMPT" }, response: { message: "PRIVATE_REPLY", reasoning: "PRIVATE_REASONING" } }]));
 for (const hidden of ["PRIVATE_ERROR", "PRIVATE_PROMPT", "PRIVATE_REPLY", "PRIVATE_REASONING"]) assert.ok(!safeReport.includes(hidden), "report is status-only");
+const measured = makeReport({ thinking: "off" }, [
+  { score: score(), scenario: { id: "one", language: "arz", intent_labels: { date: "2026-11-20" } }, response: { structured: { reason: "نفس السبب." }, evaluation: { intent: { date: "2026-11-21" } } } },
+  { score: score(), scenario: { id: "two", language: "arz", intent_labels: { date: "2026-11-20" } }, response: { structured: { reason: "نفس السبب!" }, evaluation: { intent: { date: "2026-11-20" } } } },
+]);
+assert.deepEqual(measured.summary.distinct_arabic_reasons, { distinct: 1, scenarios: 2, ratio: 0.5 });
+assert.deepEqual(measured.date_failures, [{ id: "one", expected: "2026-11-20", extracted: "2026-11-21" }]);
+assert.ok(!JSON.stringify(measured).includes("نفس السبب"), "diversity metrics never export generated prose");
 
 const root = await mkdtemp(path.join(os.tmpdir(), "stylist-eval-test-")), servers = [];
 try {
@@ -116,7 +123,7 @@ try {
   const clockModel = await startMockModel(body => {
     if(body.response_format.json_schema.name==="stylist_intent") return completion(JSON.stringify({intent_kind:"recommend",occasion_type:"everyday",formality_min:1,formality_max:5,date:"2030-01-01",indoor_outdoor:"unknown",language:"en"}));
     const p = body.response_format.json_schema.schema.properties;
-    return completion(JSON.stringify({ top_id: p.top_id.enum[0], bottom_id: p.bottom_id.enum[0], outer_id: null, occasion: "casual", formality: Number(p.top_id.enum[0].split("-")[2]), gap_note: null, date: "2030-01-01", reason: "A simple look.", weather_note: null, language: "en" }));
+    return completion(JSON.stringify({ top_id: p.top_id.enum[0], bottom_id: p.bottom_id.enum[0], outer_id: null, occasion: "casual", formality: Number(p.top_id.enum[0].split("-")[2]), gap_note: null, date: "2030-01-01", reason: "A simple look for today.", weather_note: null, language: "en" }));
   }); servers.push(clockModel);
   const clockHandler = createChatHandler({ outputs: root, environment: "development", evaluation: true, settings: () => ({ model: "eval-clock", baseUrl: clockModel.baseUrl }) });
   const clockBody = { context: { date: "2030-01-01", city: "Cairo" }, messages: [{ role: "user", content: "Choose something not worn in the last 7 days." }] };

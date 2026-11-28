@@ -13,6 +13,13 @@ export function validateIntent(value: unknown): ExtractedIntent {
     || Number(v.formality_min) > Number(v.formality_max) || !validDate(v.date) || !["indoor", "outdoor", "mixed", "unknown"].includes(String(v.indoor_outdoor)) || !["en", "arz"].includes(String(v.language))) throw new InputError("Return all intent fields, an ordered 1–5 formality range and a valid calendar date.");
   return v as ExtractedIntent;
 }
+// Only explicit spatial language is evidence. A workplace, city or time of day
+// by itself does not say whether the activity is inside or outside.
+export function explicitIndoorOutdoor(message: string): ExtractedIntent["indoor_outdoor"] {
+  const indoor = /\bindoor(?:s)?\b|\binside\b|\bat home\b|جوه|داخل|في البيت|قاعة مكيفة/i.test(message);
+  const outdoor = /\boutdoor(?:s)?\b|\boutside\b|\bopen air\b|بره|خارج المنزل|في الهواء الطلق/i.test(message);
+  return indoor && outdoor ? "mixed" : indoor ? "indoor" : outdoor ? "outdoor" : "unknown";
+}
 export function intentPrompt(today: string) {
   return `Classify the latest user turn as intent_kind: greeting (hello, thanks), clarify (vague outfit request or date without an occasion), off_topic (unrelated to outfits), follow_up (asks for another or warmer look after a recommendation), or recommend (a specific occasion or purpose for an outfit). A greeting or thanks never asks for a look. Use recommend only for a specific outfit occasion. For follow_up use conversation context. Extract the latest user's clothing intent as JSON only. Do not choose or mention wardrobe items. Today is ${today} (${new Date(today + "T12:00:00Z").toLocaleDateString("en", { weekday: "long", timeZone: "UTC" })}). Resolve relative dates from today. Without a date use today. An explicit ISO date takes precedence. A bare weekday means its next occurrence including today; next/the coming/الجاي on the same weekday means seven days later. Tomorrow/بكرة means one day later. غدا عائلي means family lunch, not a relative date when an explicit date is present.
 Application occasion taxonomy and default formality ranges: sport/gym/sporty walk = sport 1–1; relaxed/coffee/board games or an ordinary dinner with friends / عشا مع صحابي = casual 1–2; travel = travel 1–2; office/work = work 3–4; interview/presentation/client/business = business 4–5; wedding/ceremony/fully formal = formal 5–5; family lunch = outing 2–3; explicitly smart or dressy dinner = outing 3–4; an ordinary dinner with friends is casual even at night, unless a formal dress code is requested; unspecified = everyday 1–5. An explicit numeric formality range overrides the default. Choose the specific event over generic adjectives (a casual family lunch is outing, a sporty walk is sport, a business presentation is business).

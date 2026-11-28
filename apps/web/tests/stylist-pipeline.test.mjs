@@ -7,6 +7,8 @@ import { eligibleItems, lookSchema, requestIntent, validateLook } from "../lib/s
 import { fixtureWardrobe } from "../eval/stylist/fixture.ts";
 import { evaluationWeather } from "../lib/stylist/evaluation.ts";
 import { requestDate, replyLanguage } from "../lib/stylist/dates.ts";
+import { explicitIndoorOutdoor } from "../lib/stylist/intent.ts";
+import { arabicItemLabels, arabicGlossaryMatches, formalClaimAllowed, reasonOccasionChecks } from "../lib/stylist/reasonPolicy.ts";
 import { request } from "./local-api.mjs";
 import { completion, startMockModel, toolCall } from "./mock-stylist-model.mjs";
 
@@ -17,7 +19,8 @@ const options = { outputs: root, environment: "development", evaluation: true, w
 async function model(script) { const server = await startMockModel(script, body => { const i = requestIntent(body.messages.at(-1).content, date); return completion(JSON.stringify({intent_kind:"recommend",occasion_type:i.occasion,formality_min:i.range[0],formality_max:i.range[1],date:i.date,indoor_outdoor:"unknown",language:i.language})); }); servers.push(server); return server; }
 const look = (body, changes = {}) => {
   const p = body.response_format.json_schema.schema.properties;
-  return { top_id: p.top_id.enum[0], bottom_id: p.bottom_id.enum[0], outer_id: null, occasion: "casual", formality: Number(p.top_id.enum[0].split("-")[2]), gap_note: p.gap_note.enum?.[0] ?? null, date, reason: "These pieces make a comfortable casual look.", weather_note: null, language: "en", ...changes };
+  const context = JSON.parse(body.messages[0].content.split("\nCONTEXT: ")[1].split("\nSCHEMA: ")[0]);
+  return { top_id: p.top_id.enum[0], bottom_id: p.bottom_id.enum[0], outer_id: null, occasion: "casual", formality: Number(p.top_id.enum[0].split("-")[2]), gap_note: p.gap_note.enum?.[0] ?? null, date, reason: `These pieces make a comfortable look for ${context.reason_occasion}.`, weather_note: null, language: "en", ...changes };
 };
 const handlerFor = (server, extra = {}) => createChatHandler({ ...options, settings: () => ({ model: "local", baseUrl: server.baseUrl }), ...extra });
 try {
@@ -56,7 +59,7 @@ try {
   assert.ok(!JSON.stringify(scripted.intentRequests).includes("eval-top"), "intent stage never receives wardrobe IDs");
   assert.ok(scripted.allRequests.every(r=>r.keep_alive==="30m" && r.reasoning_effort==="none"));
   const body = scripted.requests[0];
-  assert.equal(body.temperature, 0.3); assert.equal(scripted.intentRequests[0].temperature, 0);
+  assert.equal(body.temperature, 0); assert.equal(scripted.intentRequests[0].temperature, 0);
   assert.equal(body.keep_alive, "30m");
   assert.equal(scripted.warmups[0].keep_alive, "30m");
   assert.equal(scripted.warmups[0].think, false);
@@ -104,16 +107,30 @@ try {
   const onModel = await model(body => completion(JSON.stringify(look(body))));
   assert.equal((await request(handlerFor(onModel, { settings: () => ({ model: "local", baseUrl: onModel.baseUrl, thinking: "on" }) }), { body: message })).body.status, "ok");
   assert.ok(!Object.hasOwn(onModel.requests[0], "reasoning_effort"));
-  const arabicModel = await model(body => completion(JSON.stringify(look(body, { language: "arz", occasion: "كاجوال", reason: "ده طقم مريح ومناسب ليك." }))));
+  const arabicModel = await model(body => completion(JSON.stringify(look(body, { language: "arz", occasion: "كاجوال", reason: "ده طقم كاجوال مريح." }))));
   assert.equal((await request(handlerFor(arabicModel), { body: { ...message, messages: [{ role: "user", content: "اختارلي طقم كاجوال من دولابي." }] } })).body.status, "ok");
   assert.match(arabicModel.requests[0].messages[0].content, /Egyptian Arabic/);
-  assert.match(arabicModel.requests[0].messages[0].content, /التيشيرت الكحلي/);
+  assert.match(arabicModel.requests[0].messages[0].content, /"type_ar":"تيشيرت"/);
+  assert.match(arabicModel.requests[0].messages[0].content, /"colours_ar":\["كحلي"\]/);
   assert.doesNotMatch(arabicModel.requests[0].messages[0].content, /Latin script only/);
   const weatherModel = await model(body => completion(JSON.stringify(look(body, { weather_note: "Weather forecast is unavailable right now." }))));
   const weatherResult = await request(handlerFor(weatherModel, { weather: async () => { throw new Error("provider failed"); } }), { body: message });
   assert.equal(weatherResult.body.status, "ok"); assert.equal(weatherResult.body.calls[1].ok, false);
   assert.match(result.body.structured.weather_note, /Cairo/, "the forecast identifies its actual location");
   assert.equal(result.body.evaluation.reason_samples.length, 1);
+  const lowTop = { ...wardrobe.items.find(item => item.category === "top"), type: "t-shirt", formality: 2, colors: [{ name: "navy", hex: "#1f2a44", share: 1 }] };
+  const pants = { ...wardrobe.items.find(item => item.category === "bottom"), type: "trousers", colors: [{ name: "moss", hex: "#777f69", share: 1 }] };
+  assert.deepEqual(arabicItemLabels(lowTop), { type_ar: "تيشيرت", colours_ar: ["كحلي"] });
+  assert.equal(arabicGlossaryMatches("التيشيرت الكحلي مع البنطلون الزيتي مناسبين للقهوة.", [lowTop, pants]), true);
+  for (const wrong of ["قميص كحلي", "البنطلون الموزي", "تيشيرت أزرق", "يناسبون القهوة"]) assert.equal(arabicGlossaryMatches(wrong, [lowTop, pants]), false, wrong);
+  assert.equal(formalClaimAllowed("التيشيرت رسمي", [lowTop, pants]), false);
+  assert.deepEqual(reasonOccasionChecks("الطقم مريح للقهوة.", "coffee"), { mentions: true, other: false });
+  assert.deepEqual(reasonOccasionChecks("مريح للقهوة والعشا.", "coffee"), { mentions: true, other: true });
+  assert.deepEqual(reasonOccasionChecks("Comfortable sportswear for your walk.", "walk"), { mentions: true, other: false });
+  assert.deepEqual(reasonOccasionChecks("A sport top for your gym session.", "gym"), { mentions: true, other: false });
+  assert.deepEqual(reasonOccasionChecks("مرتب لانترفيو الشغل.", "interview"), { mentions: true, other: false });
+  assert.equal(explicitIndoorOutdoor("dinner with friends tomorrow"), "unknown");
+  assert.equal(explicitIndoorOutdoor("داخل البيت وبره"), "mixed");
 
   const intent = requestIntent("casual", date), casual = wardrobe.items.filter(item => item.formality <= 2);
   const allRecent = casual.map(item => ({ ...item, last_worn: date }));
