@@ -45,6 +45,9 @@ class ShirtSpec:
     chest_m: float  # garment girths (waist and hips equal the chest: straight cut)
     length_m: float  # shoulder-joint height to hem
     chest_grade_m: float  # radial chest grade relative to M (drives sleeves and shoulders)
+    # Sprint 3.7 grading (None: the chest grade drives them, as before): the radial shoulder and sleeve ease grades
+    shoulder_grade_m: float | None = None
+    sleeve_grade_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +57,7 @@ class PantsSpec:
     hips_m: float
     inseam_m: float  # crotch seam to hem
     hip_grade_m: float  # radial hip grade relative to M (drives thigh and leg tube)
+    rule_overrides: dict[str, float] | None = None  # Sprint 3.7 grading: PantsRules fields for this size (e.g. the rise)
 
 
 def shirt_specs(neutral: RestBody, base_hem_below_hip_m: float) -> dict[str, ShirtSpec]:
@@ -301,6 +305,93 @@ class GarmentEnvelope:
                 closer = distance < signed
                 signed = np.where(closer, distance, signed)
                 normals[closer] = sample_normals[index][closer]
+        return signed, normals, np.zeros(len(points), dtype=np.int32)
+
+
+def closest_on_triangles(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """Closest point to p on each triangle (a, b, c), broadcast over leading axes (Ericson, Real-Time Collision
+    Detection 5.1.5): the Voronoi regions are applied from the interior up to vertex A, so the earlier tests win."""
+    dot = lambda u, v: np.einsum("...i,...i->...", u, v)  # noqa: E731
+    ab, ac, ap, bp, cp = b - a, c - a, p - a, p - b, p - c
+    d1, d2, d3, d4, d5, d6 = dot(ab, ap), dot(ac, ap), dot(ab, bp), dot(ac, bp), dot(ab, cp), dot(ac, cp)
+    va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        total = va + vb + vc
+        result = a + ab * (vb / total)[..., None] + ac * (vc / total)[..., None]
+        on = lambda mask, point: np.where(mask[..., None], point, result)  # noqa: E731
+        result = on((va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0), b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))[..., None])
+        result = on((vb <= 0) & (d2 >= 0) & (d6 <= 0), a + ac * (d2 / (d2 - d6))[..., None])
+        result = on((d6 >= 0) & (d5 <= d6), c)
+        result = on((vc <= 0) & (d1 >= 0) & (d3 <= 0), a + ab * (d1 / (d1 - d3))[..., None])
+        result = on((d3 >= 0) & (d4 <= d3), b)
+        result = on((d1 <= 0) & (d2 <= 0), a)
+    return result
+
+
+class ExactEnvelope:
+    """Sprint 3.7: the outer layers of other garments (the pants sizes a shirt is layered over), as exact closest-point
+    distances to their triangles, for push_over. It replaces GarmentEnvelope's random surface samples, which made a shirt
+    depend on the whole pants mesh: a change anywhere (pants-v3.1 changes only the knees) re-rolled every sample and moved
+    the hem push by up to 18 mm. Here a garment contributes only its triangles that reach above `bottom_y` (the lowest a
+    shirt hem can be, minus a margin); the outward faces are picked relative to the centre of that region, not of the whole
+    mesh; and the kept triangles are sorted into a canonical order. Two pants with the same geometry above `bottom_y` give
+    the same envelope bit for bit, whatever their legs, vertex order or face order. A query below `bottom_y` raises."""
+
+    CANDIDATES = 32  # triangles tested per query point: the nearest by centroid (triangles are ~1 cm, the reach is cm)
+    line_search = True  # fit_sizes.push_over measures each vertex's push along its direction instead of estimating it
+
+    def __init__(self, meshes: list[tuple[np.ndarray, np.ndarray]], bottom_y: float) -> None:
+        from scipy.spatial import cKDTree
+
+        self.bottom_y = float(bottom_y)
+        self.parts = []
+        for vertices, faces in meshes:
+            vertices, faces = np.asarray(vertices, dtype=np.float64), np.asarray(faces).reshape(-1, 3)
+            triangles = vertices[faces]
+            triangles = triangles[triangles[:, :, 1].max(axis=1) >= self.bottom_y]
+            # canonical corner order: start at the lexicographically smallest corner, same winding (the rounding of the
+            # normal and of the closest point then does not depend on which corner a mesh happens to list first)
+            rank = np.argsort(np.lexsort(triangles.reshape(-1, 3).T[::-1])).reshape(-1, 3)
+            first = np.argmin(rank, axis=1)
+            triangles = triangles[np.arange(len(triangles))[:, None], (first[:, None] + np.arange(3)) % 3]
+            normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+            area = np.linalg.norm(normals, axis=1)
+            triangles, normals = triangles[area > 1e-12], normals[area > 1e-12] / area[area > 1e-12, None]
+            corners = triangles.reshape(-1, 3)
+            centre = np.unique(corners, axis=0).mean(axis=0)  # of the region's vertices, not of the whole garment
+            radial = triangles.mean(axis=1) - centre
+            radial[:, 1] = 0.0
+            outward = np.einsum("ij,ij->i", normals, radial) > 0
+            triangles, normals = triangles[outward], normals[outward]
+            order = np.lexsort(triangles.reshape(len(triangles), 9).T[::-1])  # canonical: by the nine coordinates
+            triangles, normals = triangles[order], normals[order]
+            self.parts.append((cKDTree(triangles.mean(axis=1)), triangles, normals, float(vertices[:, 1].max())))
+
+    def query(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Signed distance to the union of the garments (positive outside all of them) and the normal of the garment
+        that decides it; each garment judges only points below its own top edge (as GarmentEnvelope.query)."""
+        points = np.asarray(points, dtype=np.float64)
+        judged = points[:, 1] <= max(top for *_, top in self.parts)
+        if judged.any() and points[judged, 1].min() < self.bottom_y + 0.02:
+            raise ValueError(f"envelope query at y {points[judged, 1].min():.3f} m, below its region (bottom {self.bottom_y:.3f} m + 2 cm)")
+        signed, normals = None, None
+        for tree, triangles, face_normals, top_y in self.parts:
+            k = min(self.CANDIDATES, len(triangles))
+            _, index = tree.query(points, k=k)
+            index = index.reshape(len(points), k)
+            corners = triangles[index]  # (n, k, 3, 3)
+            closest = closest_on_triangles(points[:, None, :], corners[:, :, 0], corners[:, :, 1], corners[:, :, 2])
+            best = np.argmin(np.linalg.norm(points[:, None, :] - closest, axis=2), axis=1)
+            rows = np.arange(len(points))
+            normal = face_normals[index[rows, best]]
+            distance = np.einsum("ij,ij->i", points - closest[rows, best], normal)
+            distance = np.where(points[:, 1] > top_y, np.inf, distance)
+            if signed is None:
+                signed, normals = distance, normal.copy()
+            else:
+                closer = distance < signed
+                signed = np.where(closer, distance, signed)
+                normals[closer] = normal[closer]
         return signed, normals, np.zeros(len(points), dtype=np.int32)
 
 

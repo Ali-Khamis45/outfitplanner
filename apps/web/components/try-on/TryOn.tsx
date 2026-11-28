@@ -12,7 +12,7 @@ import { FitPicker, MeasurementsForm, useSizes } from "../FitControls";
 import { parseWardrobe, type WardrobeItem } from "../../lib/wardrobe/schema";
 import { PieceImage, canTryOn } from "../wardrobe/PieceImage";
 import { TemplateThumbnail } from "../wardrobe/TemplateThumbnail";
-import { DEFAULT_GENERATION, GENERATIONS, LEGACY_GENERATION, isBottomTemplate, isTopTemplate, templateLayout, type Generation } from "../../lib/garment/generation";
+import { DEFAULT_GENERATION, GENERATIONS, isBottomTemplate, isTopTemplate, templateLayout, type Generation } from "../../lib/garment/generation";
 
 const demoUrls = (generation: Generation) => ({ top: `/api/demo-garment?variant=${GENERATIONS[generation].topVariant}`, bottom: `/api/demo-garment?variant=${GENERATIONS[generation].bottomVariant}` });
 const NEUTRAL_URL = "/api/demo-avatar";
@@ -88,7 +88,7 @@ export function TryOn({ generation = DEFAULT_GENERATION, textureFixture = false,
   const selection = useRef(0);
   const stageRef = useRef<HTMLElement>(null);
   const activeFit = avatar === "personal" && personalSource === "manifest" ? personalFit : null;
-  const bodyId = textureFixture && generation === LEGACY_GENERATION ? null : avatar === "neutral" ? "neutral" : activeFit?.bodyId ?? null;
+  const bodyId = avatar === "neutral" ? "neutral" : activeFit?.bodyId ?? null;
   const [outfitSizes, setOutfitSizes] = useState({ top: "", bottom: "" });
   const topSizes = useSizes(bodyId, "top", fixtures && bodyId === "neutral", outfitSizes.top, generation), bottomSizes = useSizes(bodyId, "bottom", fixtures && bodyId === "neutral", outfitSizes.bottom, generation);
   const [heatmap, setHeatmap] = useState(false);
@@ -191,7 +191,7 @@ export function TryOn({ generation = DEFAULT_GENERATION, textureFixture = false,
     <aside className="try-wearing" aria-label="Choose garments">
       <h2>Wearing</h2>{categories}
       <ul className="try-piece-list">
-        <li><button className="try-piece" aria-pressed={!current} onClick={() => choosePiece(null)}><span className="try-piece-image"><TemplateThumbnail item={{ category: slot, template: slot === "top" ? GENERATIONS[generation].top : generation === LEGACY_GENERATION ? "pants-v2" : "pants-v3", colors: [{ name: "Demo", hex: slot === "top" ? colors[4].value : colors[1].value, share: 1 }] }} /></span><span><strong>{slot === "top" ? "Demo T-shirt" : "Demo pants"}</strong><small>Example &middot; {!current ? "Selected" : "Explore the fit"}</small></span></button></li>
+        <li><button className="try-piece" aria-pressed={!current} onClick={() => choosePiece(null)}><span className="try-piece-image"><TemplateThumbnail item={{ category: slot, template: slot === "top" ? GENERATIONS[generation].top : "pants-v3", colors: [{ name: "Demo", hex: slot === "top" ? colors[4].value : colors[1].value, share: 1 }] }} /></span><span><strong>{slot === "top" ? "Demo T-shirt" : "Demo pants"}</strong><small>Example &middot; {!current ? "Selected" : "Explore the fit"}</small></span></button></li>
         {wardrobeItems.filter(item => item.category === slot).map(item => <li key={item.id}><button className="try-piece" disabled={!canTryOn(item)} aria-pressed={current?.id === item.id} onClick={() => choosePiece(item)}><span className="try-piece-image"><PieceImage item={item} /></span><span><strong>{item.name}</strong><small>{item.id.startsWith("example-") ? "Example \u00b7 " : ""}{!canTryOn(item) ? "No 3D template" : current?.id === item.id ? "Selected" : item.material || "From your wardrobe"}</small></span></button></li>)}
       </ul>
       {wardrobeStatus && <p className="try-hint" role="status">{wardrobeStatus}</p>}
@@ -228,7 +228,6 @@ export function TryOn({ generation = DEFAULT_GENERATION, textureFixture = false,
           <div className="try-outfit-actions"><Link className="button-primary" href={`/outfits?${outfitQuery}`}>{outfitQuery.has("top") && outfitQuery.has("bottom") ? "Save as outfit" : "Build an outfit"}</Link><Link className="button-secondary" href="/stylist">Ask stylist</Link></div><p className="try-hint">Save wardrobe pieces in the outfit builder. Preview colours and sizes stay in this session.</p>
         </div>
         {textureFixture && <p className="try-hint" role="status">Synthetic texture fixtures are active.</p>}{fixtures && <p className="try-hint" role="status">Synthetic size fixtures are active for the neutral avatar. Fit values and heatmap are illustrative.</p>}
-        {generation === LEGACY_GENERATION && <p role="status" className="try-message">Showing {GENERATIONS[LEGACY_GENERATION].label}: this comparison set is ungated and available in development only.</p>}
         {message && <p className="try-message" role="status">{message}</p>}
       </div>
     </aside>

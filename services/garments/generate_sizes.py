@@ -5,8 +5,8 @@
 For each body, garment and size: design the size on the body (girths solved to the size spec), clean degenerate
 triangles (personal bodies), re-solve the corrective morphs for this size, and write
 outputs/garments/sizes/<garment>-<size>-<bodyId>.glb (+ _EASE_MM), .correctives.json and .fit.json. --revision picks
-the garment generation: 3.5 (default since Sprint 3.5 was accepted: tshirt-v5.3 / pants-v3, into outputs/garments/sizes/)
-or 3a (tshirt-v5.2 / pants-v2, into outputs/garments/sizes-v5.2/, kept for one sprint as ?gen=v5.2). Personal bodies
+the garment generation: 3.7 (default: tshirt-v5.3 / pants-v3.1, into outputs/garments/sizes/), the archived 3.6 and 3.5,
+or 3a (tshirt-v5.2 / pants-v2, into outputs/garments/sizes-v5.2/; no longer served by the web app). Personal bodies
 come from outputs/garments/personal/manifest.json. If outputs/avatars/measurements.json exists, the personal body is
 calibrated to it first (calibrate.py); otherwise calibration is skipped and reported. Nothing is overwritten.
 
@@ -54,13 +54,21 @@ GARMENT_TAGS = {"tshirt": "tshirt-v5.3", "pants": "pants-v3.1"}
 REVISIONS = {"3a": {"tshirt": "v5.2", "pants": "v2", "dir": SIZES_DIR.parent / "sizes-v5.2", "clean_all": False, "hip_keys_deg": (90.0,), "shoulder_search_all": False},
              # 3.5: the v5.3 / pants-v3 sizes of Sprint 3.6, the default until pants-v3.1 replaced pants-v3 (2026-11-20); archived
              "3.5": {"tshirt": "v5.3", "pants": "v3", "dir": SIZES_DIR.parent / "sizes-3.6-v3", "clean_all": True, "hip_keys_deg": (60.0, 90.0), "shoulder_search_all": True},
-             # 3.6: the default, tshirt-v5.3 / pants-v3.1 (pants v3 without the knee step). Its shirts are the 3.5 shirts: they
+             # 3.6: tshirt-v5.3 / pants-v3.1 (pants v3 without the knee step), the default until Sprint 3.7 rebuilt the shirts
+             # (archived in sizes-3.6/; its pants are the 3.7 pants, byte for byte). Its shirts are the 3.5 shirts: they
              # are layered over the pants-v3 sizes of the 3.5 run ("shirt_envelope"), not over the v3.1 pants. Above 0.70 m the two
              # pants are identical, but GarmentEnvelope samples each pants surface at random over the whole mesh, so the leg
              # change re-rolls every sample, moves the hem push by up to ~2 cm and tilts the shirt's UV panels. Until Sprint 3.7
              # makes the envelope deterministic, the shirts keep the 3.5 envelope and so stay byte-identical.
-             "3.6": {"tshirt": "v5.3", "pants": "v3.1", "dir": SIZES_DIR, "clean_all": True, "hip_keys_deg": (60.0, 90.0), "shoulder_search_all": True,
-                     "shirt_envelope": {"dir": "sizes-3.6-v3", "pants": "pants-v3"}}}
+             "3.6": {"tshirt": "v5.3", "pants": "v3.1", "dir": SIZES_DIR.parent / "sizes-3.6", "clean_all": True, "hip_keys_deg": (60.0, 90.0), "shoulder_search_all": True,
+                     "shirt_envelope": {"dir": "sizes-3.6-v3", "pants": "pants-v3"}},
+             # 3.7 (default): tshirt-v5.3 / pants-v3.1 with the deterministic shirt envelope (sizes.ExactEnvelope: exact distances to the
+             # pants triangles above the body's crotch, outward faces judged in that region, canonical order). The shirts are
+             # layered over the pants-v3.1 sizes in sizes/ (and sizes-withheld/); pants with the same geometry above the crotch
+             # give the same shirts, whatever their legs. The hem push is measured per vertex (fit_sizes._measured_need), and
+             # the panel cut absorbs region islands at the armpit ("absorb_islands", panels.absorb_region_islands).
+             "3.7": {"tshirt": "v5.3", "pants": "v3.1", "dir": SIZES_DIR, "clean_all": True, "hip_keys_deg": (60.0, 90.0), "shoulder_search_all": True,
+                     "shirt_envelope": {"dir": "sizes", "pants": "pants-v3.1"}, "envelope": "exact", "absorb_islands": True}}
 CRASH_LOG = PROJECT / "outputs" / "garment-tests" / "sizes-crash.log"  # faulthandler + per-stage peak memory
 ENTRIES_DIR = PROJECT / "outputs" / "garment-tests" / "sizes"  # per-size report entries (resume)
 
@@ -144,16 +152,17 @@ def has_base_pants(body_id: str) -> bool:
     return (PROJECT / entry["bottom"]["glb"]).parent.resolve() not in {r["dir"].resolve() for r in REVISIONS.values()}
 
 
-def base_pants_outer(body_id: str) -> tuple[np.ndarray, np.ndarray]:
+def base_pants_outer(body_id: str, raw: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """The body's pants v2 (neutral, or the personal fit from the manifest): its outer layer, by face orientation
-    (outward from the body's vertical axis), since a GLB has no layer flags."""
+    (outward from the body's vertical axis), since a GLB has no layer flags. `raw`: every face (ExactEnvelope picks the
+    outward faces itself)."""
     if body_id == "neutral":
         path = PROJECT / "outputs" / "garments" / "pants-basic-v2-mhr-neutral.glb"
     else:
         manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
         path = PROJECT / next(e for e in [manifest["primary"], *manifest["secondary"]] if e["id"] == body_id)["bottom"]["glb"]
     asset = load_asset(path)
-    return outward_faces(asset.positions, asset.indices)
+    return (asset.positions, asset.indices) if raw else outward_faces(asset.positions, asset.indices)
 
 
 def outward_faces(vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -292,16 +301,47 @@ def withhold(out_dir: Path, withheld_dir: Path, name: str, why: str, entries_dir
     new_file(withheld_dir / f"{name}.withheld.json").write_text(json.dumps(note, indent=2) + "\n", encoding="utf-8")
 
 
-def pants_envelope_from_disk(out_dir: Path, body_id: str, tag: str | None = None) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Outer layers of the pants sizes already written for this body (when the shirts are regenerated alone)."""
+def pants_envelope_from_disk(out_dir: Path, body_id: str, tag: str | None = None, raw: bool = False) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Outer layers of the pants sizes already written for this body (when the shirts are regenerated alone); `raw`: every
+    face (see base_pants_outer)."""
     meshes = []
     for path in sorted(out_dir.glob((tag or GARMENT_TAGS["pants"]) + f"-*-{body_id}.glb")):
         asset = load_asset(path)
-        meshes.append(outward_faces(asset.positions, asset.indices))
+        meshes.append((asset.positions, asset.indices) if raw else outward_faces(asset.positions, asset.indices))
     return meshes
 
 
-def build_shirt(body: RestBody, body_id: str, avatar_path: Path, spec: Any, surface: Any, envelope: Any = None, envelope_top_y: float = 0.0, revision: str = "v5.2", clean_all: bool = False, shoulder_search_all: bool = False) -> dict[str, Any]:
+def apply_grading(shirt: dict[str, Any], pants: dict[str, Any], grading: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Sprint 3.7 grading changes for the sizes that 3.6 withheld; an empty `grading` leaves every spec as it was.
+    - "tshirt": {"sizes": [...], "shoulder_grade_factor": f, "sleeve_grade_factor": g}: in those sizes the radial shoulder
+      ease grows by f x the chest grade (before: 1) and the sleeve ease by g x (before: 0.5), so a large size's shoulder
+      seam stays nearer the shoulder instead of growing with the chest;
+    - "pants": {"waist_cm": {size: chart waist}, "hips_cm": {size: chart hips}, "rules": {size: {PantsRules field: value}}}: a size's chart waist (the
+      waistband girth follows it through the same ratio) and its own rise / crotch settings."""
+    from dataclasses import replace
+
+    tshirt = grading.get("tshirt", {})
+    for size in tshirt.get("sizes", []):
+        spec = shirt[size]
+        shirt[size] = replace(spec, shoulder_grade_m=spec.chest_grade_m * tshirt.get("shoulder_grade_factor", 1.0),
+                              sleeve_grade_m=spec.chest_grade_m * tshirt.get("sleeve_grade_factor", 0.5))
+    for size, waist_cm in grading.get("pants", {}).get("waist_cm", {}).items():
+        from sizes import CHART_CM, PANTS_WAIST_EASE_M
+
+        ratio = (pants[size].waist_m - PANTS_WAIST_EASE_M) / (CHART_CM[size][1] / 100)  # the waistband / natural waist ratio
+        pants[size] = replace(pants[size], waist_m=waist_cm / 100 * ratio + PANTS_WAIST_EASE_M)
+    for size, hips_cm in grading.get("pants", {}).get("hips_cm", {}).items():  # the chart hips; the thigh and leg follow
+        from sizes import CHART_CM, PANTS_HIP_EASE_M
+
+        hips_m = hips_cm / 100 + PANTS_HIP_EASE_M
+        m_hips = CHART_CM["M"][2] / 100 + PANTS_HIP_EASE_M
+        pants[size] = replace(pants[size], hips_m=hips_m, hip_grade_m=(hips_m - m_hips) / (2 * np.pi))
+    for size, overrides in grading.get("pants", {}).get("rules", {}).items():
+        pants[size] = replace(pants[size], rule_overrides=dict(overrides))
+    return shirt, pants
+
+
+def build_shirt(body: RestBody, body_id: str, avatar_path: Path, spec: Any, surface: Any, envelope: Any = None, envelope_top_y: float = 0.0, revision: str = "v5.2", clean_all: bool = False, shoulder_search_all: bool = False, absorb_islands: bool = False) -> dict[str, Any]:
     from fit_sizes import LAYER_FALLOFF_M, fit_shirt
     from sizes import ease_map_mm, shirt_regions, shirt_target_m
     from tshirt import V5_2_RULES, V5_3_RULES, assemble
@@ -319,7 +359,7 @@ def build_shirt(body: RestBody, body_id: str, avatar_path: Path, spec: Any, surf
         import panels
         from uv_layout import relayout_panels
 
-        garment, fit["panels"] = panels.cut(garment, "tshirt")
+        garment, fit["panels"] = panels.cut(garment, "tshirt", absorb_islands)
         arrays = assemble(garment, rules.thickness_m)
         arrays["uv"], fit["uv_layout"], extra_attributes["_PANEL"] = relayout_panels(arrays, "tshirt")
     else:
@@ -394,7 +434,9 @@ def main() -> int:
     parser.add_argument("--out-dir", type=Path, default=None, help="default: the revision's sizes folder")
     parser.add_argument("--entries-dir", type=Path, default=ENTRIES_DIR, help="per-size report entries, written as each size finishes (resume)")
     parser.add_argument("--report", type=Path, default=None, help="default: outputs/garment-tests/sizes-sprint-<revision>.json")
-    parser.add_argument("--revision", choices=sorted(REVISIONS), default="3.6", help="3.6: tshirt-v5.3 / pants-v3.1 (default); 3.5: tshirt-v5.3 / pants-v3 (archived); 3a: tshirt-v5.2 / pants-v2 (legacy)")
+    parser.add_argument("--grading", default=None, metavar="JSON|FILE", help="grading overrides on top of the revision's (see apply_grading); for experiments")
+    parser.add_argument("--shirt-envelope", default=None, metavar="DIR:TAG", help="layer the shirts over these pants sizes instead of the revision's (e.g. sizes-3.6-v3:pants-v3); for checks")
+    parser.add_argument("--revision", choices=sorted(REVISIONS), default="3.7", help="3.7: tshirt-v5.3 / pants-v3.1 (default); 3.6: the same pants with the Sprint 3.6 shirts (archived); 3.5: tshirt-v5.3 / pants-v3 (archived); 3a: tshirt-v5.2 / pants-v2 (legacy)")
     args = parser.parse_args()
     args.out_dir = args.out_dir or REVISIONS[args.revision]["dir"]
     withheld_dir = args.out_dir.with_name(args.out_dir.name + "-withheld")  # Sprint 3.6: sizes that fail their gates
@@ -418,7 +460,9 @@ def main() -> int:
     base_hem_y = float(np.mean([leg["hem_centre"][1] for leg in base_pants["legs"].values()]))
     shirt = shirt_specs(neutral, V2_RULES.hem_below_hip_m)
     pants, pants_ratio = pants_specs(neutral, base_pants["waist_y"], base_pants["seam_y"] - base_hem_y)
-    report: dict[str, Any] = {"specs": {"tshirt": {k: v.__dict__ for k, v in shirt.items()}, "pants": {k: v.__dict__ for k, v in pants.items()}, "pants_ratio": pants_ratio}, "bodies": {}}
+    grading = {**REVISIONS[args.revision].get("grading", {}), **(json.loads(Path(args.grading).read_text(encoding="utf-8") if Path(args.grading).is_file() else args.grading) if args.grading else {})}
+    shirt, pants = apply_grading(shirt, pants, grading)
+    report: dict[str, Any] = {"specs": {"tshirt": {k: v.__dict__ for k, v in shirt.items()}, "pants": {k: v.__dict__ for k, v in pants.items()}, "pants_ratio": pants_ratio, "grading": grading}, "bodies": {}}
     failed: dict[str, str | None] = {}  # size name -> failed gates (None: passed)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for body_id in args.bodies:
@@ -433,16 +477,20 @@ def main() -> int:
         body_report["garments"] = {}
         # a calibrated body has no pants v2 fit of its own (the manifest's was fitted to the uncalibrated body)
         calibrated = "calibrated_avatar" in body_report
-        envelope_meshes: list[tuple[np.ndarray, np.ndarray]] = [base_pants_outer(body_id)] if has_base_pants(body_id) and not calibrated else []
+        exact = REVISIONS[args.revision].get("envelope") == "exact"  # Sprint 3.7: ExactEnvelope takes every face
+        envelope_meshes: list[tuple[np.ndarray, np.ndarray]] = [base_pants_outer(body_id, exact)] if has_base_pants(body_id) and not calibrated else []
         if "pants" not in args.garments:  # shirts regenerated alone: layer them over the pants sizes already written
-            envelope_meshes += pants_envelope_from_disk(args.out_dir, body_id) + pants_envelope_from_disk(withheld_dir, body_id)
+            envelope_meshes += pants_envelope_from_disk(args.out_dir, body_id, raw=exact) + pants_envelope_from_disk(withheld_dir, body_id, raw=exact)
         shirt_meshes = None  # the shirts' envelope, when the revision layers them over other pants (see REVISIONS "3.6")
-        if REVISIONS[args.revision].get("shirt_envelope"):
-            source, tag = SIZES_DIR.parent / REVISIONS[args.revision]["shirt_envelope"]["dir"], REVISIONS[args.revision]["shirt_envelope"]["pants"]
-            sizes_found = pants_envelope_from_disk(source, body_id, tag) + pants_envelope_from_disk(source.with_name(source.name + "-withheld"), body_id, tag)
+        layer_over = REVISIONS[args.revision].get("shirt_envelope")
+        if args.shirt_envelope:
+            layer_over = dict(zip(("dir", "pants"), args.shirt_envelope.split(":", 1)))
+        if layer_over:
+            source, tag = SIZES_DIR.parent / layer_over["dir"], layer_over["pants"]
+            sizes_found = pants_envelope_from_disk(source, body_id, tag, exact) + pants_envelope_from_disk(source.with_name(source.name + "-withheld"), body_id, tag, exact)
             if len(sizes_found) != 4:
                 raise SystemExit(f"The shirts' envelope needs the four {tag} sizes of {body_id} in {source} (and -withheld); found {len(sizes_found)}")
-            shirt_meshes = ([base_pants_outer(body_id)] if has_base_pants(body_id) and not calibrated else []) + sizes_found
+            shirt_meshes = ([base_pants_outer(body_id, exact)] if has_base_pants(body_id) and not calibrated else []) + sizes_found
         for garment in sorted(args.garments, key=lambda g: g != "pants"):  # pants first: the shirts clear them
             region_names = ("chest", "waist", "hips", "shoulders", "length") if garment == "tshirt" else ("waist", "hips", "length")
             entries: dict[str, dict[str, Any]] = {}
@@ -458,12 +506,13 @@ def main() -> int:
                     if garment == "pants":
                         item = build_pants(body, body_id, avatar_path, pants[size], surface, REVISIONS[args.revision]["pants"], REVISIONS[args.revision]["clean_all"], REVISIONS[args.revision]["hip_keys_deg"])
                     else:
-                        from sizes import GarmentEnvelope
+                        from sizes import ExactEnvelope, GarmentEnvelope
 
                         meshes = shirt_meshes if shirt_meshes is not None else envelope_meshes
-                        envelope = GarmentEnvelope(meshes)
+                        # 3.7: judged above the body's crotch, below every shirt hem (neutral XL hem 0.825 m, crotch 0.792 m)
+                        envelope = ExactEnvelope(meshes, body_report["measurements"]["crotch_y"]) if exact else GarmentEnvelope(meshes)
                         top = float(max(vertices[:, 1].max() for vertices, _ in meshes))
-                        item = build_shirt(body, body_id, avatar_path, shirt[size], surface, envelope, top, REVISIONS[args.revision]["tshirt"], REVISIONS[args.revision]["clean_all"], REVISIONS[args.revision]["shoulder_search_all"])
+                        item = build_shirt(body, body_id, avatar_path, shirt[size], surface, envelope, top, REVISIONS[args.revision]["tshirt"], REVISIONS[args.revision]["clean_all"], REVISIONS[args.revision]["shoulder_search_all"], REVISIONS[args.revision].get("absorb_islands", False))
                     print(f"{body_id} {garment} {size}: {item['seconds']} s {json.dumps(item['regions'])}", flush=True)
                     memory = stage_log(crash_log, f"done {body_id} {garment} {size} ({item['seconds']} s)")
                     # written at once, so a killed run keeps every finished size (fit.json follows, once all sizes exist)
@@ -480,7 +529,7 @@ def main() -> int:
                 stage_log(crash_log, f"gates {body_id} {garment} {size}: {'PASS' if gates['pass'] else 'FAIL ' + failed[name]}")
                 if garment == "pants":
                     asset = load_asset(size_dirs[size] / f"{name}.glb")
-                    envelope_meshes.append(outward_faces(asset.positions, asset.indices))
+                    envelope_meshes.append((asset.positions, asset.indices) if exact else outward_faces(asset.positions, asset.indices))
             girth_regions = ("chest", "waist", "hips") if garment == "tshirt" else ("waist", "hips")
             chosen = recommend({s: entries[s]["regions"] for s in entries}, girth_regions) if set(entries) == set(SIZES) else None
             for size, entry in entries.items():

@@ -5,7 +5,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { clearPersonalAssetMemory, compressedAsset, compressedPersonalAsset, prepareAssetCache } from "../../asset-compression/compress.mjs";
 import { localRequest } from "../../lib/personalFit.ts";
 import { parseFitMap, SIZES, type Size, type Slot } from "../../lib/garment/fitMap.ts";
-import { GENERATIONS, generationQuery, parseGeneration } from "../../lib/garment/generation.ts";
+import { DEFAULT_GENERATION, GENERATIONS } from "../../lib/garment/generation.ts";
 import { withheldSizes } from "../../lib/garment/withheldSizes.ts";
 
 // Neutral sizes are public demo assets. Personal sizes retain the local-only,
@@ -15,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") return res.status(404).end();
   const { body, slot, size, asset } = req.query;
-  const generation = parseGeneration(req.query.gen), { top, bottom, topSizesDir, bottomSizesDir } = GENERATIONS[generation], sizesDir = slot === "top" ? topSizesDir : bottomSizesDir;
+  const { top, bottom, topSizesDir, bottomSizesDir } = GENERATIONS[DEFAULT_GENERATION], sizesDir = slot === "top" ? topSizesDir : bottomSizesDir;
   if (typeof body !== "string" || !/^[a-zA-Z0-9_-]+$/.test(body) || (slot !== "top" && slot !== "bottom")) return res.status(404).end();
   const fixtures = req.query.fixtures === "1";
   if (fixtures && (process.env.NODE_ENV !== "development" || body !== "neutral")) return res.status(404).end();
@@ -38,7 +38,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       try { fit = parseFitMap(JSON.parse(await readFile(fitFile, "utf8"))); } catch { continue; }
       if (fit.body !== body || fit.size !== match[2] || fit.garment !== match[1]) continue;
       const safe = new URLSearchParams({ slot: slot as Slot, body, size: fit.size });
-      for (const [key, value] of Object.entries(generationQuery(generation))) safe.set(key, value);
       if (fixtures) safe.set("fixtures", "1");
       const info = await stat(path.join(root, `${fileBase}.glb`));
       const version = `${info.size}-${Math.trunc(info.mtimeMs)}`;

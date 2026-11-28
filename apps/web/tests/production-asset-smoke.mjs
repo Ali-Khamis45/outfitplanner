@@ -5,7 +5,7 @@ for (const path of ['/api/demo-avatar','/api/demo-garment?variant=v5.3','/api/de
 }
 const expected=await (await fetch('http://localhost:3100/api/size-garment?body=neutral&slot=top')).json();
 const legacy=await (await fetch('http://localhost:3100/api/size-garment?body=neutral&slot=top&gen=v5.2')).json();
-assert.deepEqual(legacy,expected,'production ignores legacy generation');
+assert.deepEqual(legacy,expected,'the removed legacy generation is ignored');
 for (const path of ['/api/demo-avatar', expected.find(item => item.glb).glb]) {
   const response = await fetch('http://localhost:3100' + path, { headers: { 'accept-encoding': 'gzip' } });
   const tag = response.headers.get('etag');
