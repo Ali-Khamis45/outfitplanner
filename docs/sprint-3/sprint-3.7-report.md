@@ -203,5 +203,10 @@ The personal manifest is unchanged: it names the recommended size files, and tho
 | Layering | 15 / 18; the 3 are shirt S on the personal body, overlap 2.6–2.7 cm: a regression from 2.7–2.8 cm, accepted as the new baseline (section 4) |
 | Byte-for-byte regeneration | base `tshirt-v5.3` and `pants-basic-v3.1` (GLB and sidecars): identical. Default revision rerun for neutral S: shirt and pants, 6 / 6 files identical to the served ones. Shirt over pants-v3 against over pants-v3.1: identical. |
 | Web typecheck, lint, `npm test` | pass |
-| Web build | compiles with `next build --webpack`. The standard Turbopack build cannot run in this worktree (linked `node_modules`); it has to be run from the main checkout once the branch is committed. **Not run yet.** |
-| Browser tests | not run in this sprint |
+| Web build (standard, from the main checkout at the sprint commit) | pass |
+| Production smoke (`production-asset-smoke.mjs`, `next start`) | pass: assets decode, and `?gen=v5.2` returns the default set |
+| Browser tests (Chromium, development server): `generation-merge`, `fitting-room`, `withheld-size`, `redesign-regression`, `redesign-shell`, `redesign`, `stylist-pending`, `try-on` | 8 / 8 pass |
+| `texture-browser` | **fails, not caused by this sprint.** It samples a fixed screen pixel (397, 270) for the red chest logo. Since the fitting-room redesign that pixel is background, and the test fails the same way on `main`'s code. A screenshot of the fixture scene shows the logo upright on the chest and the stripes level; `redesign-regression` checks the same logo and passes. The test's coordinates need updating (web, Codex). |
+| `planner-chat-browser` | not run: it needs port 3100, which another checkout's server held |
+
+The browser tests address port 3100. Another checkout's server held it, so they were run from temporary copies pointed at port 3111, with no other change.
