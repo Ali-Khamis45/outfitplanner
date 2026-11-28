@@ -2,16 +2,18 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
 
-export const BASE_URL = "http://127.0.0.1:3100";
+const port = Number(process.env.STYLIST_EVAL_PORT ?? "3100");
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("STYLIST_EVAL_PORT must be a port between 1024 and 65535.");
+export const BASE_URL = `http://127.0.0.1:${port}`;
 export async function requireFreePort() {
   await new Promise((resolve, reject) => {
     const probe = net.createServer();
-    probe.once("error", () => reject(new Error("Port 3100 is occupied. Stop your own process or run the evaluation later; the harness will not reuse or stop it.")));
-    probe.listen(3100, () => probe.close(resolve));
+    probe.once("error", () => reject(new Error(`Port ${port} is occupied. Stop your own process or run the evaluation later; the harness will not reuse or stop it.`)));
+    probe.listen(port, () => probe.close(resolve));
   });
 }
 export function startServer(app, env, log) {
-  const child = spawn(process.execPath, [path.resolve(app, "../../node_modules/next/dist/bin/next"), "dev", "--hostname", "127.0.0.1", "--port", "3100"],
+  const child = spawn(process.execPath, [path.resolve(app, "../../node_modules/next/dist/bin/next"), "dev", "--hostname", "127.0.0.1", "--port", String(port)],
     { cwd: app, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.on("data", bytes => log(String(bytes))); child.stderr.on("data", bytes => log(String(bytes)));
   let spawnError;

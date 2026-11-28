@@ -4,13 +4,17 @@ export function makeReport(metadata, results) {
   const normalise = value => value.normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
   const reasons = results.flatMap(({ scenario, response }) => typeof response?.structured?.reason === "string" && response.structured.reason.trim() ? [{ language: scenario?.language, value: normalise(response.structured.reason) }] : []);
   const diversity = language => { const group = language ? reasons.filter(item => item.language === language) : reasons; const distinct = new Set(group.map(item => item.value)).size; return { distinct, scenarios: group.length, ratio: group.length ? distinct / group.length : null }; };
+  const published = results.filter(({ response }) => typeof response?.structured?.reason === "string");
+  const model = published.filter(({ response }) => response.reason_source === "model").length;
+  const template = published.filter(({ response }) => response.reason_source === "template").length;
+  const reasonSources = { published: published.length, model, template, unknown: published.length - model - template, model_rate: published.length ? model / published.length : null, template_rate: published.length ? template / published.length : null };
   const dateFailures = results.flatMap(({ scenario, response }) => {
     const expected = scenario?.intent_labels?.date, got = response?.evaluation?.intent?.date;
     return expected && got !== expected ? [{ id: scenario.id, expected, extracted: typeof got === "string" ? got : null }] : [];
   });
-  return { version: 2, ...metadata, status_only: true, summary: { ...summarize(results.map(result => result.score)), distinct_reasons: diversity(), distinct_arabic_reasons: diversity("arz") }, date_failures: dateFailures, results: results.map(result => {
+  return { version: 2, ...metadata, status_only: true, summary: { ...summarize(results.map(result => result.score)), distinct_reasons: diversity(), distinct_arabic_reasons: diversity("arz"), reason_sources: reasonSources }, date_failures: dateFailures, results: results.map(result => {
     const { error, checks, quality_checks, intent_checks, first_intent_checks, ...score } = result.score;
-    return { score: { ...score, intent_checks: intent_checks?.map(({id,status})=>({id,status})), first_intent_checks: first_intent_checks?.map(({id,status})=>({id,status})), quality_checks: quality_checks?.map(({ id, status }) => ({ id, status })), request_error: !!error, checks: checks.map(({ id, status }) => ({ id, status })) }, ...(result.wardrobe_sha256 ? { wardrobe_sha256: result.wardrobe_sha256 } : {}) };
+    return { score: { ...score, reason_source: result.response?.reason_source ?? null, intent_checks: intent_checks?.map(({id,status})=>({id,status})), first_intent_checks: first_intent_checks?.map(({id,status})=>({id,status})), quality_checks: quality_checks?.map(({ id, status }) => ({ id, status })), request_error: !!error, checks: checks.map(({ id, status }) => ({ id, status })) }, ...(result.wardrobe_sha256 ? { wardrobe_sha256: result.wardrobe_sha256 } : {}) };
   }) };
 }
 const cell = value => String(value).replaceAll("|", "\\|").replace(/[\r\n]+/g, " ");
@@ -48,6 +52,7 @@ export function markdownReport(report) {
     ...Object.entries(summary.intent_accuracy).map(([id, c]) => `| ${id} | ${c.correct}/${c.total} | ${c.first_try_correct}/${c.total} |`), "",
     "Formality and warmth now share server filter/scoring rules and are guaranteed for a published answer relative to the extracted intent. They are not evidence of model reasoning. The previous 35/40 used independent selection scoring. Intent labels never enter prompts; an incorrect intent is reported even when all filtered choices pass.");
   lines.push("", "## Reason diversity and dates", "",
+    `Published reasons: model ${summary.reason_sources.model}/${summary.reason_sources.published}; template fallback ${summary.reason_sources.template}/${summary.reason_sources.published}; unknown ${summary.reason_sources.unknown}. No-card scenarios are excluded.`,
     `Distinct published reasons: ${summary.distinct_reasons.distinct}/${summary.distinct_reasons.scenarios}; Arabic: ${summary.distinct_arabic_reasons.distinct}/${summary.distinct_arabic_reasons.scenarios}. Normalised for case, punctuation and whitespace; no-card scenarios are excluded.`, "",
     "| Scenario | Expected date | Extracted date |", "| --- | --- | --- |",
     ...report.date_failures.map(item => `| ${cell(item.id)} | ${cell(item.expected)} | ${cell(item.extracted ?? "missing")} |`),

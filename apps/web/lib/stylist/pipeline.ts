@@ -70,7 +70,7 @@ export function lookSchema(items: WardrobeItem[], intent: Intent, weatherNote?: 
     weather_note: { type: ["string", "null"], maxLength: 300, ...(weatherNote !== undefined ? { enum: [weatherNote] } : {}) }, language: { type: "string", enum: [intent.language] },
   } };
 }
-export function validateLook(value: unknown, items: WardrobeItem[], intent: Intent, selection?: Selection): StructuredLook {
+export function validateLook(value: unknown, items: WardrobeItem[], intent: Intent, selection?: Selection, skipReason = false): StructuredLook {
   const look = object(value, ["top_id", "bottom_id", "outer_id", "occasion", "formality", "reason", "weather_note", "gap_note", "date", "language"]);
   for (const [key, category] of [["top_id", "top"], ["bottom_id", "bottom"], ["outer_id", "outerwear"]] as const) {
     if (key === "outer_id" && look[key] === null) continue;
@@ -84,11 +84,14 @@ export function validateLook(value: unknown, items: WardrobeItem[], intent: Inte
   if (!(look.gap_note === null || typeof look.gap_note === "string" && look.gap_note.trim() && look.gap_note.length <= 700) || gap.needed && !look.gap_note) throw new InputError("Acknowledge the wardrobe gap in gap_note: closest available formality or unavoidable recent wear. Do not claim the target is met.");
   if (typeof look.gap_note === "string" && replyLanguage(look.gap_note) !== intent.language) throw new InputError("Use the requested language for gap_note.");
   if (typeof look.occasion !== "string" || !look.occasion.trim() || look.occasion.length > 100) throw new InputError("Provide a short occasion.");
+  if (!skipReason) {
   if (typeof look.reason !== "string" || !look.reason.trim() || look.reason.length > 600 || look.reason.split(/[.!?؟]+/u).filter(part => part.trim()).length > 2) throw new InputError("Reason must be one or two short sentences.");
   if (typeof look.reason === "string" && /\b(formality|requirements?|ranges?|filters?|scores?)\b/i.test(look.reason)) throw new InputError("Describe the clothes naturally without policy terms or numbers.");
   if (!formalClaimAllowed(look.reason, [...selected, ...items.filter(item => item.id === look.outer_id)])) throw new InputError("Do not describe casual items as formal.");
   if (!gapReasonAllowed(look.reason, look.gap_note)) throw new InputError("Do not claim the outfit fully meets the occasion when a gap is noted.");
   if (look.language !== intent.language || (/[\u0600-\u06FF]/.test(look.reason) !== (intent.language === "arz"))) throw new InputError(`Reply in ${intent.language === "arz" ? "Egyptian Arabic" : "English"}, including the reason.`);
+  }
+  if (look.language !== intent.language) throw new InputError("Use the requested language.");
   if (!(look.weather_note === null || typeof look.weather_note === "string" && look.weather_note.length <= 300)) throw new InputError("Weather note must be short text or null.");
   if (typeof look.weather_note === "string" && look.weather_note.trim() && /[\u0600-\u06FF]/.test(look.weather_note) !== (intent.language === "arz")) throw new InputError("Use the requested language for the weather note.");
   return look as StructuredLook;

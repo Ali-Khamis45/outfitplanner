@@ -104,6 +104,18 @@ try {
   const failedModel = await model(() => completion('{"top_id":"invented"}'));
   const failed = await request(handlerFor(failedModel), { body: message });
   assert.equal(failed.body.status, "error"); assert.equal(failedModel.requests.length, 2); assert.equal(failed.body.message, null); assert.deepEqual(failed.body.recommendations, []);
+  const reasonFailure = await model(body => completion(JSON.stringify(look(body, { reason: "A formal outfit for casual." }))));
+  const fallback = await request(handlerFor(reasonFailure), { body: message });
+  assert.equal(fallback.body.status, "ok"); assert.equal(fallback.body.reason_source, "template"); assert.equal(fallback.body.evaluation.reason_source, "template");
+  assert.equal(fallback.body.recommendations.length, 1); assert.match(fallback.body.structured.reason, /navy t-shirt and moss trousers.*casual/i); assert.equal(reasonFailure.requests.length, 2);
+  const fraction = await request(handlerFor(reasonFailure, { weather: async () => ({ date, city: "Cairo", temperature_min_c: 18, temperature_max_c: 25.5, precipitation_probability_percent: 0, wind_max_kmh: 5, condition: "Clear" }) }), { body: message });
+  assert.equal(fraction.body.reason_source, "template"); assert.match(fraction.body.message, /about 26°C/);
+  const arabicFailure = await model(body => completion(JSON.stringify(look(body, { language: "arz", reason: "لبس رسمي للقهوة" }))));
+  const arabicFallback = await request(handlerFor(arabicFailure), { body: { ...message, messages: [{ role: "user", content: "طقم كاجوال للقهوة" }] } });
+  assert.equal(arabicFallback.body.reason_source, "template"); assert.match(arabicFallback.body.structured.reason, /تيشيرت كحلي وبنطلون زيتي/); assert.match(arabicFallback.body.structured.reason, /القهوة/);
+  const unsafeItems = await model(body => completion(JSON.stringify(look(body, { top_id: "invented", reason: "formal" }))));
+  assert.equal((await request(handlerFor(unsafeItems), { body: message })).body.status, "error", "a bad item never triggers fallback");
+  assert.equal(result.body.reason_source, "model");
   const onModel = await model(body => completion(JSON.stringify(look(body))));
   assert.equal((await request(handlerFor(onModel, { settings: () => ({ model: "local", baseUrl: onModel.baseUrl, thinking: "on" }) }), { body: message })).body.status, "ok");
   assert.ok(!Object.hasOwn(onModel.requests[0], "reasoning_effort"));

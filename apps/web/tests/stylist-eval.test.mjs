@@ -72,10 +72,11 @@ assert.equal(validToolArguments("unknown", {}), false);
 const safeReport = JSON.stringify(makeReport({ thinking: "off" }, [{ score: { ...score(), error: "PRIVATE_ERROR" }, scenario: { message: "PRIVATE_PROMPT" }, response: { message: "PRIVATE_REPLY", reasoning: "PRIVATE_REASONING" } }]));
 for (const hidden of ["PRIVATE_ERROR", "PRIVATE_PROMPT", "PRIVATE_REPLY", "PRIVATE_REASONING"]) assert.ok(!safeReport.includes(hidden), "report is status-only");
 const measured = makeReport({ thinking: "off" }, [
-  { score: score(), scenario: { id: "one", language: "arz", intent_labels: { date: "2026-11-20" } }, response: { structured: { reason: "نفس السبب." }, evaluation: { intent: { date: "2026-11-21" } } } },
-  { score: score(), scenario: { id: "two", language: "arz", intent_labels: { date: "2026-11-20" } }, response: { structured: { reason: "نفس السبب!" }, evaluation: { intent: { date: "2026-11-20" } } } },
+  { score: score(), scenario: { id: "one", language: "arz", intent_labels: { date: "2026-11-20" } }, response: { reason_source: "template", structured: { reason: "نفس السبب." }, evaluation: { intent: { date: "2026-11-21" } } } },
+  { score: score(), scenario: { id: "two", language: "arz", intent_labels: { date: "2026-11-20" } }, response: { reason_source: "model", structured: { reason: "نفس السبب!" }, evaluation: { intent: { date: "2026-11-20" } } } },
 ]);
 assert.deepEqual(measured.summary.distinct_arabic_reasons, { distinct: 1, scenarios: 2, ratio: 0.5 });
+assert.deepEqual(measured.summary.reason_sources, { published: 2, model: 1, template: 1, unknown: 0, model_rate: 0.5, template_rate: 0.5 });
 assert.deepEqual(measured.date_failures, [{ id: "one", expected: "2026-11-20", extracted: "2026-11-21" }]);
 assert.ok(!JSON.stringify(measured).includes("نفس السبب"), "diversity metrics never export generated prose");
 

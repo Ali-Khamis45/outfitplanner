@@ -9,7 +9,7 @@ import { evaluationContext } from "./evaluation.ts";
 import { createWeather } from "./weather.ts";
 import { lookSchema, recentlyWorn, requestIntent, validateLook } from "./pipeline.ts";
 import { intentSchema, intentPrompt, validateIntent, resolveModelIntent, clearlyNeedsOccasion, explicitIndoorOutdoor } from "./intent.ts";
-import { arabicGlossaryMatches, arabicItemLabels, occasionForReason, reasonOccasionChecks } from "./reasonPolicy.ts";
+import { arabicGlossaryMatches, arabicItemLabels, occasionForReason, reasonOccasionChecks, templateReason } from "./reasonPolicy.ts";
 import { selectCandidates } from "./selection.ts";
 import { localDate } from "../planner/dates.ts";
 import { refreshModelLease } from "./modelLease.ts";
@@ -184,6 +184,7 @@ export function createChatHandler(options: { outputs?: string; environment?: str
         return { pool, selection };
       };
       const corrections: WireMessage[] = [];
+      let reasonFailures = 0;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (result.evaluation) result.evaluation.validation_attempts = attempt + 1;
         wardrobe = await loadWardrobe(outputs);
@@ -198,12 +199,24 @@ export function createChatHandler(options: { outputs?: string; environment?: str
           if (result.evaluation && record(parsed) && typeof parsed.reason === "string") result.evaluation.reason_samples!.push({ attempt: attempt + 1, reason: parsed.reason, item_ids: [parsed.top_id, parsed.bottom_id, parsed.outer_id].filter((id): id is string => typeof id === "string") });
           if (attempt === 0 && result.evaluation && record(parsed)) result.evaluation.first_draft = Object.fromEntries(schema.required.filter(key => Object.hasOwn(parsed, key)).map(key => [key, parsed[key]]));
           const current = await loadWardrobe(outputs), { pool: currentPool, selection: currentSelection } = selectForTurn(current.items);
-          const look = validateLook(parsed, currentPool, intent, currentSelection);
-          const occasionCheck = reasonOccasionChecks(look.reason, reasonOccasion.key);
-          if (!occasionCheck.mentions || occasionCheck.other) throw new InputError("Mention the requested occasion and no other occasion in the reason.");
-          const chosenItems = currentPool.filter(item => [look.top_id, look.bottom_id, look.outer_id].includes(item.id));
-          if (intent.language === "arz" && !arabicGlossaryMatches(look.reason, chosenItems)) throw new InputError("Use only the exact Arabic garment and colour labels supplied for the selected items.");
-          if (weatherNote !== undefined && look.weather_note !== weatherNote) throw new InputError("Copy weather_note exactly from the schema.");
+          const candidate = validateLook(parsed, currentPool, intent, currentSelection, true);
+          if (weatherNote !== undefined && candidate.weather_note !== weatherNote) throw new InputError("Copy weather_note exactly from the schema.");
+          const chosenItems = [candidate.top_id, candidate.bottom_id, candidate.outer_id].filter((id): id is string => typeof id === "string").map(id => currentPool.find(item => item.id === id)!);
+          let look = candidate, reasonSource: "model" | "template" = "model";
+          try {
+            look = validateLook(parsed, currentPool, intent, currentSelection);
+            const occasionCheck = reasonOccasionChecks(look.reason, reasonOccasion.key);
+            if (!occasionCheck.mentions || occasionCheck.other) throw new InputError("Mention the requested occasion and no other occasion in the reason.");
+            if (intent.language === "arz" && !arabicGlossaryMatches(look.reason, chosenItems)) throw new InputError("Use only the exact Arabic garment and colour labels supplied for the selected items.");
+          } catch (error) {
+            reasonFailures++;
+            if (attempt !== 1 || reasonFailures !== 2) throw error;
+            const max = record(forecast) && typeof forecast.temperature_max_c === "number" && Number.isFinite(forecast.temperature_max_c) ? forecast.temperature_max_c : null;
+            const safeWeather = weatherUnavailable ? unavailableNote : max !== null ? intent.language === "arz" ? `الحرارة المتوقعة حوالي ${Math.round(max)} درجة.` : `The forecast high is about ${Math.round(max)}°C.` : null;
+            const reason = templateReason(chosenItems, reasonOccasion, intent.language, safeWeather);
+            look = validateLook({ ...candidate, reason, weather_note: safeWeather }, currentPool, intent, currentSelection);
+            reasonSource = "template";
+          }
           if (forecast && typeof forecast === "object" && "city" in forecast && typeof forecast.city === "string" && forecast.city.trim()) {
             const place = intent.language === "arz" && forecast.city.toLowerCase() === "cairo" ? "القاهرة" : forecast.city;
             const label = intent.language === "arz" ? `توقعات الجو لـ${place}` : `Forecast for ${place}`;
@@ -212,7 +225,8 @@ export function createChatHandler(options: { outputs?: string; environment?: str
           if (attempt === 0 && result.evaluation) result.evaluation.first_validation_pass = true;
           const items = [look.top_id, look.bottom_id, look.outer_id].filter(Boolean).map(id => current.items.find(item => item.id === id)!).map(({ id, name, category, photo, template, colors, texture }) => ({ id, name, category, photo, template, colors, texture }));
           const url = `/try-on?${new URLSearchParams({ top: look.top_id, bottom: look.bottom_id })}`;
-          result.structured = look; result.action = look.date > intent.today ? "plan" : look.date === intent.today ? "log_worn" : "none";
+          result.structured = look; result.reason_source = reasonSource; if (result.evaluation) result.evaluation.reason_source = reasonSource;
+          result.action = look.date > intent.today ? "plan" : look.date === intent.today ? "log_worn" : "none";
           result.message = look.reason; result.recommendations = [{ url, items, reason: look.reason }];
           return res.status(200).json(result);
         } catch (error) {

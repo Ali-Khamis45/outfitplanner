@@ -8,6 +8,18 @@ export function arabicItemLabels(item: WardrobeItem) {
     : /^(?:shirt)$/.test(type) ? "قميص" : null;
   return { type_ar: kind, colours_ar: item.colors.map(c => colours[c.name.trim().toLowerCase()]).filter((value): value is string => !!value) };
 }
+export function templateReason(items: WardrobeItem[], occasion: { ar: string; en: string }, language: "arz" | "en", weatherNote: string | null) {
+  const englishColours: Record<string, string> = { navy: "navy", moss: "moss", chalk: "chalk", sand: "sand", ink: "ink", slate: "slate" };
+  const names = items.map(item => {
+    const labels = arabicItemLabels(item);
+    if (language === "arz") return [labels.type_ar ?? (item.category === "top" ? "قطعة فوق" : item.category === "bottom" ? "قطعة تحت" : "طبقة"), labels.colours_ar.join(" و")].filter(Boolean).join(" ");
+    const type = labels.type_ar === "تيشيرت" ? "t-shirt" : labels.type_ar === "بنطلون" ? "trousers" : labels.type_ar === "قميص" ? "shirt" : item.category === "top" ? "top" : item.category === "bottom" ? "bottom" : "layer";
+    return [item.colors.map(c => englishColours[c.name.trim().toLowerCase()]).filter(Boolean).join(" and "), type].filter(Boolean).join(" ");
+  });
+  const clothes = language === "arz" ? names.join(" و") : names.join(", ").replace(/, ([^,]+)$/, " and $1");
+  const weatherText = weatherNote ? ` ${weatherNote}` : "";
+  return language === "arz" ? `${clothes}، لبس مريح لـ${occasion.ar}.${weatherText}` : `${clothes}, a comfortable look for ${occasion.en}.${weatherText}`;
+}
 
 export type OccasionKey = "coffee" | "presentation" | "interview" | "client" | "work" | "dinner" | "wedding" | "ceremony" | "gym" | "walk" | "travel" | "family" | "games" | "errands" | "casual" | "formal" | "sport" | "outing" | "everyday";
 const rules: [OccasionKey, RegExp, string, string, RegExp][] = [

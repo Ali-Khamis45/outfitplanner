@@ -9,6 +9,8 @@ node apps/web/eval/stylist/run.mjs
 
 Both commands run **all 50 scenarios through the real Next `/api/stylist/chat` route** on a server owned by the harness at `127.0.0.1:3100`. Port 3100 must be free. The harness refuses to borrow or stop an existing server and never connects to port 3000. It uses `.next-sprint-6d-eval` and a disposable synthetic wardrobe, not your personal wardrobe. Run sequentially; the shared port prevents overlapping runs. On Windows, the shell must be able to stop its own child process tree.
 
+To keep another local server running, set `STYLIST_EVAL_PORT` to a free port (for example, `3101`). The harness still starts and stops only its own server.
+
 Normal mode loads `apps/web/.env.local` using Next's environment loader (existing environment variables take precedence). Start your local inference service separately and configure:
 
 ```dotenv
@@ -137,5 +139,7 @@ The suite includes Arabic and English casual dinners with friends in `social-sce
 Each run writes `reasons.jsonl` under its ignored `results/<run-id>/` directory. Each line contains the synthetic scenario ID, language, choice attempt, generated reason and a `rating` initially set to `null`; rejected parsed reasons are included as well as accepted ones. Ali can add ratings to this local file. The regular JSON and Markdown reports exclude model prose. Model reasoning is never exported. Because this file contains generated prose, keep it out of Git.
 
 The reason checks compare the named occasion with a scenario label, reject detected conflicting occasions and formal claims when a selected piece is below formality 3, and check Arabic labels against the selected pieces. The glossary check catches the supported labels and known mistranslations; it cannot recognize every possible unlisted synonym or determine which garment a colour describes. These checks are not a substitute for a dialect or prose review. Reports include distinct published reasons after case, punctuation and whitespace normalization, and list expected versus extracted dates for failures. Missing recommendations are excluded from the diversity denominator.
+
+When both reason attempts fail but the selected items and all other fields pass validation, a server-generated glossary-based reason is published with `reason_source: "template"`; a valid model reason is marked `"model"`. Reports count both sources and their rates among published recommendations, with no-card scenarios excluded. Template rate measures dependence on the fallback, not independent prose quality.
 
 When a requested place cannot be geocoded, weather lookup tries the known parent city for Zamalek, otherwise `STYLIST_DEFAULT_CITY` if set, defaulting to Cairo. The reply labels the city actually used. A network or forecast error remains an error rather than being presented as a successful fallback.
