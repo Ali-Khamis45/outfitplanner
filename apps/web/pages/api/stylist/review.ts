@@ -21,7 +21,8 @@ async function latest(requested?: string, preferDraft = false) {
       const report = JSON.parse(await readFile(path.join(dir, "report.json"), "utf8"));
       if (!report.completed || report.mode !== "local-model") continue;
       const rows: Row[] = (await readFile(path.join(dir, "reasons.jsonl"), "utf8")).split("\n").filter(Boolean).map(line => JSON.parse(line));
-      const scenarios = (await Promise.all(["scenarios.json", "hard-scenarios.json", "conversation-scenarios.json", "social-scenarios.json"].map(async file => JSON.parse(await readFile(path.join(root, file), "utf8"))))).flat();
+      let scenarios;
+      try { scenarios = JSON.parse(await readFile(path.join(dir, "scenarios.json"), "utf8")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; scenarios = (await Promise.all(["scenarios.json", "hard-scenarios.json", "conversation-scenarios.json", "social-scenarios.json"].map(async file => JSON.parse(await readFile(path.join(root, file), "utf8"))))).flat(); }
       let ratings = []; try { ratings = JSON.parse(await readFile(path.join(dir, "ratings.json"), "utf8")); if (!Array.isArray(ratings)) throw new Error("Invalid ratings"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
       let drafts: Suggestion[] = [];
       try {
@@ -40,7 +41,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const requested = req.method === "POST" && typeof req.body?.run_id === "string" ? req.body.run_id : typeof req.query.run_id === "string" ? req.query.run_id : undefined;
     const run = await latest(requested, req.method === "GET" && req.query.drafts === "1"); if (!run) return res.status(404).json({ error: "No completed local-model run found." });
-    if (req.method === "GET") return res.status(200).json({ run_id: run.name, model: run.report.model, prompt_version: run.report.prompt_version ?? "unknown", rows: run.rows, ratings: run.ratings, drafts: run.drafts });
+    if (req.method === "GET") {
+      const names = (await readdir(path.join(root, "results"), { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name).sort().reverse();
+      const runs = (await Promise.all(names.map(async name => { try {
+        const report = JSON.parse(await readFile(path.join(root, "results", name, "report.json"), "utf8"));
+        await readFile(path.join(root, "results", name, "reasons.jsonl"), "utf8");
+        if (!report.completed || report.mode !== "local-model") return null;
+        let has_drafts = false; try { await readFile(path.join(root, "results", name, "claude-draft-ratings.json")); has_drafts = true; } catch { /* no drafts */ }
+        return { id: name, has_drafts };
+      } catch { return null; } }))).filter(Boolean);
+      return res.status(200).json({ run_id: run.name, model: run.report.model, prompt_version: run.report.prompt_version ?? "unknown", rows: run.rows, ratings: run.ratings, drafts: run.drafts, runs });
+    }
     if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) return res.status(400).end();
     const { run_id, scenario_id, attempt, rating, better_wording, accepted_from_draft } = req.body ?? {};
     if (run_id !== run.name || !run.rows.some(row => row.scenario_id === scenario_id && row.attempt === attempt) || !Number.isInteger(rating) || rating < 1 || rating > 5 || typeof better_wording !== "string" || better_wording.length > 2000) return res.status(400).json({ error: "Invalid rating or run." });

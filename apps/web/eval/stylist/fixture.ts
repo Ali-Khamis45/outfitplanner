@@ -33,5 +33,13 @@ export function scenarioWardrobe(scenario: Scenario): Wardrobe {
     if (scenario.fixture === "cold") wardrobe.items.push({ ...wardrobe.items[0], id: "eval-outer-coat", category: "outerwear", name: "Warm coat", type: "coat", material: "wool", template: null, formality: 4, warmth: 3 });
   }
   if (scenario.fixture === "while") wardrobe.items = wardrobe.items.map(item => ({ ...item, last_worn: item.id.endsWith("old") ? item.last_worn : new Date(Date.parse(`${today}T12:00:00Z`) - 10 * 86400000).toISOString().slice(0, 10) }));
+  if (scenario.palette) {
+    const hex: Record<string, string> = { navy: "#1F2A44", moss: "#777f69", chalk: "#f2eee5", sand: "#d5c2a1", ink: "#18233c", slate: "#777e83" };
+    wardrobe.items = wardrobe.items.map(item => {
+      const color = item.category === "bottom" ? scenario.palette!.bottom : scenario.palette!.top;
+      if (!hex[color]) throw new Error("Invalid synthetic palette");
+      return { ...item, colors: [{ name: color, hex: hex[color], share: 1 }] };
+    });
+  }
   return parseWardrobe(wardrobe);
 }

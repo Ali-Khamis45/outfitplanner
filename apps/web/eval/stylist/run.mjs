@@ -15,13 +15,13 @@ import { arabicPhraseWarnings } from "../../lib/stylist/reasonPolicy.ts";
 const directory = path.dirname(fileURLToPath(import.meta.url)), app = path.resolve(directory, "../..");
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
-  console.log("Usage: node apps/web/eval/stylist/run.mjs [--mock]\nRuns all 50 scenarios through an owned development server on port 3100.\nReal mode uses apps/web/.env.local and live weather; --mock uses scripted local model + weather.\nReports: apps/web/eval/stylist/results/<run-id>/report.{json,md}; reasons for review: reasons.jsonl (ignored).\nExit: 0 all pass; 1 scenario checks fail; 2 harness/infrastructure error; 130 interrupted.");
+  console.log("Usage: node apps/web/eval/stylist/run.mjs [--mock] [--batch=1..6]\nRuns the 50 standard scenarios or a generated batch through an owned development server on port 3100.\nReal mode uses apps/web/.env.local and live weather; --mock uses scripted local model + weather.\nReports: apps/web/eval/stylist/results/<run-id>/report.{json,md}; reasons for review: reasons.jsonl (ignored).\nExit: 0 all pass; 1 scenario checks fail; 2 harness/infrastructure error; 130 interrupted.");
 } else {
-  if (args.some(arg => arg !== "--mock") || new Set(args).size !== args.length) { console.error("Unknown or duplicate argument. Use --help."); process.exitCode = 2; }
-  else await main(args.includes("--mock"));
+  if (args.some(arg => arg !== "--mock" && !/^--batch=[1-6]$/.test(arg)) || new Set(args).size !== args.length) { console.error("Unknown or duplicate argument. Use --help."); process.exitCode = 2; }
+  else await main(args.includes("--mock"), args.find(arg => arg.startsWith("--batch="))?.split("=")[1]);
 }
 
-async function main(mock) {
+async function main(mock, batch) {
   const controller = new AbortController();
   const interrupt = () => controller.abort();
   process.once("SIGINT", interrupt); process.once("SIGTERM", interrupt);
@@ -32,11 +32,14 @@ async function main(mock) {
     const legacyText = await readFile(path.join(directory, "scenarios.json"), "utf8"), hardText = await readFile(path.join(directory, "hard-scenarios.json"), "utf8");
     const conversationText = await readFile(path.join(directory, "conversation-scenarios.json"), "utf8");
     const socialText = await readFile(path.join(directory, "social-scenarios.json"), "utf8");
-    const scenarioText = legacyText + hardText + conversationText + socialText, scenarios = parseScenarios([...JSON.parse(legacyText), ...JSON.parse(hardText), ...JSON.parse(conversationText), ...JSON.parse(socialText)]);
+    const generated = batch ? await readFile(path.join(directory, "results", "generated-scenarios.json"), "utf8") : null;
+    const scenarioText = generated ?? legacyText + hardText + conversationText + socialText, scenarios = parseScenarios(generated ? JSON.parse(generated).slice((Number(batch) - 1) * 50, Number(batch) * 50) : [...JSON.parse(legacyText), ...JSON.parse(hardText), ...JSON.parse(conversationText), ...JSON.parse(socialText)], !!batch);
+    if (batch && scenarios.length !== 50) throw new Error("Generated batch must have exactly 50 scenarios.");
     // Match Next's .env.local loading and precedence, independent of CLI cwd.
     nextEnv.loadEnvConfig(app, true);
     const startedAt = new Date().toISOString(), runId = startedAt.replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 8);
     reportDirectory = path.join(directory, "results", runId); await mkdir(reportDirectory, { recursive: true });
+    await writeFile(path.join(reportDirectory, "scenarios.json"), JSON.stringify(scenarios, null, 2) + "\n");
     runtime = await mkdtemp(path.join(os.tmpdir(), "stylist-eval-"));
     const outputs = path.join(runtime, "outputs"), wardrobeFile = path.join(outputs, "wardrobe/wardrobe.json"), marker = `eval-${randomUUID()}`;
     await mkdir(path.dirname(wardrobeFile), { recursive: true });
@@ -83,7 +86,7 @@ async function main(mock) {
       await writeFile(path.join(reportDirectory, "report.md"), markdownReport(report));
       // Only synthetic evaluation outputs: each parsed model reason, including
       // rejected attempts, is kept separately from the status-only reports.
-      const review = results.flatMap(({ scenario: s, response }) => (response?.evaluation?.reason_samples ?? []).map(sample => ({ scenario_id: s.id, language: s.language, attempt: sample.attempt, reason: sample.reason, warnings: s.language === "arz" ? arabicPhraseWarnings(sample.reason) : [], items: scenarioWardrobe(s).items.filter(item => sample.item_ids?.includes(item.id)).map(({ id, name, type, colors, formality }) => ({ id, name, type, colors, formality })), rating: null })));
+      const review = results.flatMap(({ scenario: s, response }) => (response?.evaluation?.reason_samples ?? []).map(sample => ({ scenario_id: s.id, language: s.language, attempt: sample.attempt, reason: sample.reason, choice_context: sample.choice_context, weather_note: sample.weather_note, warnings: s.language === "arz" ? arabicPhraseWarnings(sample.reason) : [], items: scenarioWardrobe(s).items.filter(item => sample.item_ids?.includes(item.id)).map(({ id, name, type, colors, formality }) => ({ id, name, type, colors, formality })), rating: null })));
       await writeFile(path.join(reportDirectory, "reasons.jsonl"), review.map(row => JSON.stringify(row)).join("\n") + (review.length ? "\n" : ""), { mode: 0o600 });
     }
     const report = makeReport(metadata, results);

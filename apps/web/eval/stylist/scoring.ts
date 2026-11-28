@@ -6,14 +6,14 @@ import { validateIntent } from "../../lib/stylist/intent.ts";
 import { qualityChecks, intentChecks, reasonChecks } from "./quality.ts";
 import type { EvaluationContext } from "../../lib/stylist/evaluation.ts";
 
-export type Scenario = { id: string; language: "en" | "arz"; message: string; date: string; city: string; reference_date?: string; fixture?: "gap" | "recent" | "cold" | "rain" | "mixed" | "while"; forecast?: EvaluationContext["forecast"]; intent_labels?: ExtractedIntent; history?: { role: "user" | "assistant"; content: string }[]; previous?: { intent: ExtractedIntent; ids: string[] }; expect: {
+export type Scenario = { id: string; language: "en" | "arz"; message: string; date: string; city: string; reference_date?: string; palette?: { top: string; bottom: string }; fixture?: "gap" | "recent" | "cold" | "rain" | "mixed" | "while"; forecast?: EvaluationContext["forecast"]; intent_labels?: ExtractedIntent; history?: { role: "user" | "assistant"; content: string }[]; previous?: { intent: ExtractedIntent; ids: string[] }; expect: {
   must_call_get_wardrobe: true; must_call_get_weather: boolean; recommended_items_exist: true;
   categories: { top: "top"; bottom: "bottom" }; occasion: string; formality_range: [number, number]; not_worn_days: number | null;
 } };
 export type Check = { id: string; status: "PASS" | "FAIL" | "N/A"; detail: string };
 export type Score = { expected_kind?: string; id: string; language: string; status: "PASS" | "FAIL"; checks: Check[]; passed_checks: number; applicable_checks: number; score: number; tool_calls: number; valid_tool_calls: number; invalid_tool_calls: number; latency_ms: number; http_status: number; response_status: string; tool_failures: number; validation_attempts?: number; context_reads?: number; quality_checks?: Check[]; intent_checks?: Check[]; first_intent_checks?: Check[]; intent_attempts?: number; quality_status?: "PASS" | "FAIL"; first_try_pass?: boolean; first_try_validation_pass?: boolean; error?: string };
-export function parseScenarios(value: unknown): Scenario[] {
-  if (!Array.isArray(value) || ![30, 40, 48, 50].includes(value.length)) throw new Error("The evaluation suite must contain 30 legacy, 40 combined, 48 with conversations, or 50 with social dinners.");
+export function parseScenarios(value: unknown, generated = false): Scenario[] {
+  if (!Array.isArray(value) || (generated ? value.length !== 50 : ![30, 40, 48, 50].includes(value.length))) throw new Error(generated ? "A generated batch must contain 50 scenarios." : "The evaluation suite must contain 30 legacy, 40 combined, 48 with conversations, or 50 with social dinners.");
   const ids = new Set<string>();
   for (const s of value) {
     if (!record(s) || typeof s.id !== "string" || !/^[a-z0-9-]+$/.test(s.id) || ids.has(s.id) || !["en", "arz"].includes(String(s.language))

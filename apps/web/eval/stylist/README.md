@@ -147,3 +147,20 @@ The reason checks compare the named occasion with a scenario label, reject detec
 When both reason attempts fail but the selected items and all other fields pass validation, a server-generated glossary-based reason is published with `reason_source: "template"`; a valid model reason is marked `"model"`. Reports count both sources and their rates among published recommendations, with no-card scenarios excluded. Template rate measures dependence on the fallback, not independent prose quality.
 
 When a requested place cannot be geocoded, weather lookup tries the known parent city for Zamalek, otherwise `STYLIST_DEFAULT_CITY` if set, defaulting to Cairo. The reply labels the city actually used. A network or forecast error remains an error rather than being presented as a successful fallback.
+
+
+## Fine-tuning collection
+
+The run selector lists completed local-model runs, including the Claude draft run. Ratings are saved beside their original run; suggestions alone are never confirmed ratings. The selector shows run snapshots so generated requests remain available after regenerating scenarios.
+
+Generate the deterministic 300-scenario collection and run the six batches sequentially on an isolated port:
+
+```powershell
+node apps/web/eval/stylist/generate-scenarios.mjs
+$env:STYLIST_EVAL_PORT = '3101'
+$env:STYLIST_MODEL = 'qwen3.5:4b'
+foreach ($batch in 1..6) { node apps/web/eval/stylist/run.mjs "--batch=$batch" }
+node apps/web/eval/stylist/build-sft.mjs
+```
+
+Each run snapshots its scenarios and its reasons include the compact filtered choice context, selected item IDs, and weather note. All data in `results` are ignored local artifacts. The builder scans every run for confirmed `rater: ali` ratings, uses the rewrite whenever present or the unchanged model reason only for a 5, and assigns all attempts for the same scenario to the same deterministic 80/20 train/held-out split. Output is `results/sft/{train,held_out}.jsonl` and `counts.json`; review suggestions alone are never exported. Older runs did not record choice context; those ratings are counted as missing context and excluded, since their exact model input cannot be recovered from the saved reasons. Ratings without a rewrite below 5 are also counted and excluded. A separate held-out file is for evaluation, not training.

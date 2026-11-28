@@ -14,7 +14,7 @@ try {
   await writeFile(path.join(dir, "reasons.jsonl"), [1, 2].map(attempt => JSON.stringify({ scenario_id: "ar-coffee-new", attempt, reason: "مجدين", language: "arz", items: [] })).join("\n") + "\n");
   await writeFile(path.join(dir, "claude-draft-ratings.json"), JSON.stringify({ rater: "claude-draft", run: run_id, drafts: [1, 2].map(attempt => ({ scenario_id: "ar-coffee-new", attempt, rating: 3, rewrite: "اقتراح", issue: "stiff" })) }));
   const before = await request(handler, { method: "GET", query: { run_id } });
-  assert.equal(before.code, 200); assert.equal(before.body.drafts.length, 2); assert.deepEqual(before.body.ratings, []); assert.deepEqual(before.body.rows[0].warnings, ["مجدين"]);
+  assert.equal(before.code, 200); assert.ok(before.body.runs.some(run => run.id === run_id && run.has_drafts)); assert.equal(before.body.drafts.length, 2); assert.deepEqual(before.body.ratings, []); assert.deepEqual(before.body.rows[0].warnings, ["مجدين"]);
   await assert.rejects(readFile(path.join(dir, "ratings.json")), { code: "ENOENT" }, "reading a draft must never create ratings or training data");
   const accepted = await request(handler, { body: { run_id, scenario_id: "ar-coffee-new", attempt: 1, rating: 3, better_wording: "اقتراح", accepted_from_draft: true } });
   assert.equal(accepted.code, 200); assert.equal(accepted.body.rater, "ali"); assert.equal(accepted.body.accepted_from_draft, true);
