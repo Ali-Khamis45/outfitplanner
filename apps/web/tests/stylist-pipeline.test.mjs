@@ -61,6 +61,12 @@ try {
   assert.ok(!JSON.stringify(scripted.intentRequests).includes("eval-top"), "intent stage never receives wardrobe IDs");
   assert.ok(scripted.allRequests.every(r=>r.keep_alive==="30m" && r.reasoning_effort==="none"));
   const body = scripted.requests[0];
+  const sample = result.body.evaluation.reason_samples[0];
+  assert.deepEqual(sample.choice_messages, body.messages);
+  assert.deepEqual(sample.choice_schema, body.response_format.json_schema.schema);
+  assert.equal(sample.prompt_version, "stylist-reason-2026-11-28-r4");
+  assert.deepEqual(sample.weather_note_constraint, { mode: "model_generated" });
+  assert.equal(sample.weather_note, null);
   assert.equal(body.temperature, 0); assert.equal(scripted.intentRequests[0].temperature, 0);
   assert.equal(body.keep_alive, "30m");
   assert.equal(scripted.warmups[0].keep_alive, "30m");
@@ -101,6 +107,10 @@ try {
     assert.ok(server.requests.every(body => body.reasoning_effort === "none"));
     assert.ok(!JSON.stringify(server.requests).includes("PRIVATE_REASONING_SENTINEL")); assert.ok(!JSON.stringify(retry.body).includes("PRIVATE_REASONING_SENTINEL"));
     assert.equal(retry.body.evaluation.validation_attempts, 2);
+    for (const sample of retry.body.evaluation.reason_samples) {
+      assert.deepEqual(sample.choice_messages, server.requests[sample.attempt - 1].messages);
+      assert.deepEqual(sample.choice_schema, server.requests[sample.attempt - 1].response_format.json_schema.schema);
+    }
     if (!["malformed", "tool-call"].includes(invalid)) assert.equal(retry.body.evaluation.reason_samples.length, 2, "review exports rejected and accepted reasons only");
   }
   const failedModel = await model(() => completion('{"top_id":"invented"}'));
@@ -129,6 +139,7 @@ try {
   assert.doesNotMatch(arabicModel.requests[0].messages[0].content, /Latin script only/);
   const weatherModel = await model(body => completion(JSON.stringify(look(body, { weather_note: "Weather forecast is unavailable right now." }))));
   const weatherResult = await request(handlerFor(weatherModel, { weather: async () => { throw new Error("provider failed"); } }), { body: message });
+  assert.deepEqual(weatherResult.body.evaluation.reason_samples[0].weather_note_constraint, { mode: "fixed", value: "Weather forecast is unavailable right now." });
   assert.equal(weatherResult.body.status, "ok"); assert.equal(weatherResult.body.calls[1].ok, false);
   assert.match(result.body.structured.weather_note, /Cairo/, "the forecast identifies its actual location");
   assert.equal(result.body.evaluation.reason_samples.length, 1);

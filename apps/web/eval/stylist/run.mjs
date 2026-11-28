@@ -10,6 +10,7 @@ import { parseScenarios, scoreScenario } from "./scoring.ts";
 import { makeReport, markdownReport } from "./report.mjs";
 import { startEvaluationModel } from "./mock.mjs";
 import { BASE_URL, requireFreePort, startServer } from "./server.mjs";
+import { REASON_PROMPT_VERSION } from "../../lib/stylist/chat.ts";
 import { arabicPhraseWarnings } from "../../lib/stylist/reasonPolicy.ts";
 
 const directory = path.dirname(fileURLToPath(import.meta.url)), app = path.resolve(directory, "../..");
@@ -61,7 +62,7 @@ async function main(mock, batch) {
     await warm.arrayBuffer();
     const warmupMs = Math.round(performance.now() - warmStarted);
     const metadata = { run_id: runId, started_at: startedAt, mode: mock ? "mock" : "local-model", model: env.STYLIST_MODEL?.trim() || null,
-      pipeline: "v2.1", prompt_version: "stylist-reason-2026-11-28-r4", keep_alive: env.STYLIST_KEEP_ALIVE || "30m", legacy_scenarios_sha256: createHash("sha256").update(legacyText).digest("hex"), thinking: env.STYLIST_THINKING?.trim().toLowerCase() || "off", reasoning_effort: env.STYLIST_THINKING?.trim().toLowerCase() === "on" ? "model-default" : "none",
+      pipeline: "v2.1", prompt_version: REASON_PROMPT_VERSION, keep_alive: env.STYLIST_KEEP_ALIVE || "30m", legacy_scenarios_sha256: createHash("sha256").update(legacyText).digest("hex"), thinking: env.STYLIST_THINKING?.trim().toLowerCase() || "off", reasoning_effort: env.STYLIST_THINKING?.trim().toLowerCase() === "on" ? "model-default" : "none",
       warmup_status: warm.status, warmup_ms: warmupMs,
       weather: mock ? "synthetic fixture" : "live Open-Meteo for legacy cohort; controlled synthetic forecasts for hard scenarios", fixture_version: FIXTURE_VERSION,
       scenarios_sha256: createHash("sha256").update(scenarioText).digest("hex"), source_revision: revision, source_dirty: sourceDirty, endpoint: BASE_URL + "/api/stylist/chat" };
@@ -81,13 +82,14 @@ async function main(mock, batch) {
       results.push({ scenario, score, response: responseBody, wardrobe_sha256: createHash("sha256").update(JSON.stringify(wardrobe)).digest("hex") });
       console.log(`OLD ${score.status} / QUALITY ${score.quality_status} / FIRST ${score.first_try_pass} ${scenario.id}: ${score.passed_checks}/${score.applicable_checks}; ${score.tool_calls} tools; ${score.latency_ms} ms`);
       // Checkpoint after every scenario so an interrupted or long run is useful.
+      // Only synthetic evaluation outputs: each parsed model reason, including
+      // rejected attempts, is kept separately from the status-only reports.
+      const review = results.flatMap(({ scenario: s, response }) => (response?.evaluation?.reason_samples ?? []).map(sample => ({ scenario_id: s.id, language: s.language, attempt: sample.attempt, reason: sample.reason, choice_context: sample.choice_context, weather_note: sample.weather_note, prompt_version: sample.prompt_version, choice_messages: sample.choice_messages, choice_schema: sample.choice_schema, weather_note_constraint: sample.weather_note_constraint, warnings: s.language === "arz" ? arabicPhraseWarnings(sample.reason) : [], items: scenarioWardrobe(s).items.filter(item => sample.item_ids?.includes(item.id)).map(({ id, name, type, colors, formality }) => ({ id, name, type, colors, formality })), rating: null })));
+      if (review.some(row => !row.choice_context || !row.prompt_version || !Array.isArray(row.choice_messages) || !row.choice_schema || !row.weather_note_constraint || !Object.hasOwn(row, "weather_note"))) throw new Error("A reason attempt is missing its exact choice context.");
+      await writeFile(path.join(reportDirectory, "reasons.jsonl"), review.map(row => JSON.stringify(row)).join("\n") + (review.length ? "\n" : ""), { mode: 0o600 });
       const report = makeReport({ ...metadata, completed: results.length === scenarios.length, finished_at: new Date().toISOString() }, results);
       await writeFile(path.join(reportDirectory, "report.json"), JSON.stringify(report, null, 2) + "\n");
       await writeFile(path.join(reportDirectory, "report.md"), markdownReport(report));
-      // Only synthetic evaluation outputs: each parsed model reason, including
-      // rejected attempts, is kept separately from the status-only reports.
-      const review = results.flatMap(({ scenario: s, response }) => (response?.evaluation?.reason_samples ?? []).map(sample => ({ scenario_id: s.id, language: s.language, attempt: sample.attempt, reason: sample.reason, choice_context: sample.choice_context, weather_note: sample.weather_note, warnings: s.language === "arz" ? arabicPhraseWarnings(sample.reason) : [], items: scenarioWardrobe(s).items.filter(item => sample.item_ids?.includes(item.id)).map(({ id, name, type, colors, formality }) => ({ id, name, type, colors, formality })), rating: null })));
-      await writeFile(path.join(reportDirectory, "reasons.jsonl"), review.map(row => JSON.stringify(row)).join("\n") + (review.length ? "\n" : ""), { mode: 0o600 });
     }
     const report = makeReport(metadata, results);
     console.log(`Intent all fields ${report.summary.intent_all_fields_passed}/${scenarios.length}.`);

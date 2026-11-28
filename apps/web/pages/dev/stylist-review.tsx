@@ -28,7 +28,7 @@ export default function StylistReview() {
   useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams(window.location.search);
-    const suffix = query.get("run") === "latest" ? "" : query.has("run") ? `?run_id=${encodeURIComponent(query.get("run")!)}` : "?drafts=1";
+    const suffix = query.get("run") === "latest" ? "" : query.has("run") ? `?run_id=${encodeURIComponent(query.get("run")!)}` : "";
     fetch(`/api/stylist/review${suffix}`, { signal: controller.signal }).then(async response => {
       const value: Data & { error?: string } = await response.json();
       if (!response.ok) throw new Error(value.error || "Could not load the review.");
@@ -63,6 +63,7 @@ export default function StylistReview() {
     const suggestion = data.drafts?.find(d => d.scenario_id === row.scenario_id && d.attempt === row.attempt);
     const saved = ratedKeys.has(key), rating = draft?.rating || (!saved ? suggestion?.rating : 0), wording = draft?.wordingTouched || saved ? draft?.wording : suggestion?.rewrite ?? "";
     if (!draft || !rating || draft.status === "saving" || draft.status === "saved") return;
+    if (rating < 5 && !wording?.trim()) { setError("Add better wording for a rating below 5 so it can be used for training."); return; }
     const accepted = !!suggestion && !saved && !draft.modified;
     setDrafts(previous => ({ ...previous, [key]: { ...previous[key], status: "saving" } }));
     try {
@@ -121,7 +122,7 @@ export default function StylistReview() {
           <div className={styles.reasonBlock}><span className={styles.label}>STYLIST’S REASON</span><p dir="auto" className={`${styles.reason} ${arabic ? styles.arabic : ""}`}>{row.reason}</p></div>
           {row.warnings?.length ? <p className={styles.phraseWarning}>Phrase warning: {row.warnings.join("، ")}</p> : null}
           {suggestion && <aside className={styles.suggestion}><p><strong>Claude’s draft: {suggestion.rating}</strong><span> SUGGESTION · NOT SAVED</span></p><p>{suggestion.issue}</p><small>Suggested wording</small><p dir="auto" className={styles.suggestedText}>{suggestion.rewrite}</p><small>Press Enter to accept, or change the rating or wording to save your own.</small></aside>}
-          <label className={styles.wording}><span>Better wording <small>OPTIONAL</small></span><textarea disabled={draft.status === "saving"} value={draft.wording} dir={arabic ? "rtl" : "auto"} onChange={event => updateDraft(key, { wording: event.target.value })} placeholder={arabic ? "اكتبها بطريقتك..." : "How would you say it?"} maxLength={2000} rows={2} /></label>
+          <label className={styles.wording}><span>Better wording <small>REQUIRED BELOW 5</small></span><textarea disabled={draft.status === "saving"} value={draft.wording} dir={arabic ? "rtl" : "auto"} onChange={event => updateDraft(key, { wording: event.target.value })} placeholder={arabic ? "اكتبها بطريقتك..." : "How would you say it?"} maxLength={2000} rows={2} /></label>
           <div className={styles.cardFooter}><fieldset className={styles.rating}><legend>Your rating</legend><div>{[1, 2, 3, 4, 5].map(number => <button type="button" key={number} aria-label={`Rate ${number} out of 5`} disabled={draft.status === "saving"} aria-pressed={draft.rating === number} onClick={() => { updateDraft(key, { rating: number }); focusCard(row); }}>{number}</button>)}</div></fieldset><div className={styles.saveArea}><span className={styles.saved} role="status">{draft.status === "saved" ? "✓ Saved" : draft.status === "error" ? "Not saved" : draft.status === "saving" ? "Saving…" : ""}</span><button type="button" className={styles.saveButton} disabled={(!draft.rating && (ratedKeys.has(key) || !suggestion)) || draft.status === "saving" || draft.status === "saved"} onClick={() => void save(row)}>{suggestion && !ratedKeys.has(key) && !draft.modified ? "Accept draft" : "Save rating"} <span aria-hidden="true">↗</span></button></div></div>
         </article>;
       })}</div>

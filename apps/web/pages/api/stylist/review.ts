@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { localRequest } from "../../../lib/personalFit.ts";
 import { arabicPhraseWarnings } from "../../../lib/stylist/reasonPolicy.ts";
 
-type Row = { scenario_id: string; attempt: number; reason: string; language?: string; warnings?: string[]; items?: unknown[] };
+type Row = { scenario_id: string; attempt: number; reason: string; choice_context?: unknown; prompt_version?: string; language?: string; warnings?: string[]; items?: unknown[] };
 type Suggestion = { scenario_id: string; attempt: number; rating: number; rewrite: string; issue: string };
 const root = path.join(process.cwd(), "eval", "stylist");
 let saves: Promise<unknown> = Promise.resolve();
@@ -54,13 +54,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) return res.status(400).end();
     const { run_id, scenario_id, attempt, rating, better_wording, accepted_from_draft } = req.body ?? {};
-    if (run_id !== run.name || !run.rows.some(row => row.scenario_id === scenario_id && row.attempt === attempt) || !Number.isInteger(rating) || rating < 1 || rating > 5 || typeof better_wording !== "string" || better_wording.length > 2000) return res.status(400).json({ error: "Invalid rating or run." });
+    if (run_id !== run.name || !run.rows.some(row => row.scenario_id === scenario_id && row.attempt === attempt) || !Number.isInteger(rating) || rating < 1 || rating > 5 || typeof better_wording !== "string" || better_wording.length > 2000 || (rating < 5 && !better_wording.trim())) return res.status(400).json({ error: "Invalid rating or run." });
+    const selectedRow = run.rows.find(row => row.scenario_id === scenario_id && row.attempt === attempt)!;
+    if (selectedRow.choice_context && (!Array.isArray(selectedRow.items) || selectedRow.items.length < 2)) return res.status(400).json({ error: "This attempt has an incomplete outfit and cannot be exported for training." });
     const save = saves.catch(() => {}).then(async () => {
       const current = await latest(run_id);
       if (!current || current.name !== run_id) throw new Error("Run changed");
       const suggestion = current.drafts.find(d => d.scenario_id === scenario_id && d.attempt === attempt);
       if (accepted_from_draft === true && (!suggestion || suggestion.rating !== rating || suggestion.rewrite.trim() !== better_wording.trim())) throw new Error("Draft does not match");
-      const record = { scenario_id, attempt, model: current.report.model, prompt_version: current.report.prompt_version ?? "unknown", rating, better_wording: better_wording.trim(), rater: "ali", accepted_from_draft: accepted_from_draft === true, timestamp: new Date().toISOString() };
+      const row = current.rows.find(row => row.scenario_id === scenario_id && row.attempt === attempt)!;
+      const record = { scenario_id, attempt, model: current.report.model, prompt_version: row.prompt_version ?? current.report.prompt_version ?? "unknown", rating, better_wording: better_wording.trim(), rater: "ali", accepted_from_draft: accepted_from_draft === true, timestamp: new Date().toISOString() };
       const ratings = [...current.ratings.filter((r: { scenario_id: string; attempt: number }) => r.scenario_id !== scenario_id || r.attempt !== attempt), record];
       const temporary = path.join(current.dir, `.ratings-${randomUUID()}.tmp`); await writeFile(temporary, JSON.stringify(ratings, null, 2) + "\n", { mode: 0o600 }); await rename(temporary, path.join(current.dir, "ratings.json"));
       return record;

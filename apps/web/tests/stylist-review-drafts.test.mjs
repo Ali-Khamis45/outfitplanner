@@ -16,6 +16,8 @@ try {
   const before = await request(handler, { method: "GET", query: { run_id } });
   assert.equal(before.code, 200); assert.ok(before.body.runs.some(run => run.id === run_id && run.has_drafts)); assert.equal(before.body.drafts.length, 2); assert.deepEqual(before.body.ratings, []); assert.deepEqual(before.body.rows[0].warnings, ["مجدين"]);
   await assert.rejects(readFile(path.join(dir, "ratings.json")), { code: "ENOENT" }, "reading a draft must never create ratings or training data");
+  const missingWording = await request(handler, { body: { run_id, scenario_id: "ar-coffee-new", attempt: 1, rating: 3, better_wording: "", accepted_from_draft: false } });
+  assert.equal(missingWording.code, 400, "ratings below 5 need an SFT target");
   const accepted = await request(handler, { body: { run_id, scenario_id: "ar-coffee-new", attempt: 1, rating: 3, better_wording: "اقتراح", accepted_from_draft: true } });
   assert.equal(accepted.code, 200); assert.equal(accepted.body.rater, "ali"); assert.equal(accepted.body.accepted_from_draft, true);
   const forged = await request(handler, { body: { run_id, scenario_id: "ar-coffee-new", attempt: 2, rating: 5, better_wording: "اقتراح", accepted_from_draft: true } });
