@@ -44,11 +44,10 @@ try {
   assert.ok(!(await evaluate("document.body.textContent.includes('could not be fitted')")));
   console.log("PASS v5.3 neutral/personal sizes, fit card, heatmap, front-only logo and striped back. Personal result: available.");
   await navigate("/lab");
-  await waitFor("document.querySelector('#generation-select') && document.body.textContent.includes('corr_L_add20')", "lab ready");
-  assert.equal(await evaluate("document.querySelector('#generation-select').value"), "v5.3");
-  await select('#generation-select', 'v5.2');
-  await waitFor("document.querySelector('#garment-select').value==='v5.2' && document.querySelector('#pants-select').value==='pants-v2'", "lab previous generation");
-  await waitFor("document.body.textContent.includes('corr_L_add20')", "previous generation signed correctives");
+  await waitFor("document.querySelector('#garment-select') && document.body.textContent.includes('corr_L_add20')", "lab ready");
+  assert.equal(await evaluate("document.querySelector('#generation-select')"), null, "Sprint 3.7: no generation selector");
+  await select('#garment-select', 'v5.2');  // the v5.2 base garment stays in the lab's garment list
+  await waitFor("document.querySelector('#garment-select').value==='v5.2' && document.body.textContent.includes('corr_L_add20')", "v5.2 base garment signed correctives");
   await navigate("/try-on");
   await waitFor("document.querySelector('.try-viewport.ready')", "default fitting room");
   assert.ok(!(await evaluate("document.body.textContent.includes('Synthetic texture fixtures are active.')")));

@@ -11,7 +11,7 @@ try {
   const web = path.join(root, "apps", "web"), sizes = path.join(root, "outputs", "garments", "sizes"), legacy = path.join(root, "outputs", "garments", "sizes-v5.2"), fixtures = path.join(root, ".codex-garment-check", "sprint3-fixtures", "outputs", "garments", "sizes");
   await mkdir(web, { recursive: true }); await mkdir(sizes, { recursive: true }); await mkdir(legacy, { recursive: true }); await mkdir(fixtures, { recursive: true });
   const bytes = await readFile(new URL("fixtures/corrective.glb", import.meta.url));
-  // sizes/ holds the default generation (tshirt-v5.3), sizes-v5.2/ the previous one (?gen=v5.2); a stray v5.2 file in sizes/ is ignored
+  // sizes/ holds the default generation (tshirt-v5.3); sizes-v5.2/ (the removed legacy set) and a stray v5.2 file in sizes/ are ignored
   for (const [directory, garment] of [[sizes, "tshirt-v5.3"], [legacy, "tshirt-v5.2"], [fixtures, "tshirt-v5.3"], [fixtures, "tshirt-v5.2"], [sizes, "tshirt-v5.2"]]) for (const size of directory === sizes && garment === "tshirt-v5.2" ? ["L"] : ["S", "M"]) {
     const stem = `${garment}-${size}-neutral`;
     await writeFile(path.join(directory, `${stem}.glb`), bytes);
@@ -31,14 +31,14 @@ try {
   assert.equal((await request({ body: "neutral", slot: "top", size: "L", asset: "glb" })).status, 404, "a withheld size is never served");
   assert.deepEqual((await (await request({ body: "neutral", slot: "bottom" })).json()), [], "nothing withheld for the bottom");
   assert.ok(items.every(item => item.fit.garment === "tshirt-v5.3" && !item.glb.includes("gen=")), "default generation without a gen parameter");
-  // the legacy, ungated v5.2 set is development-only: elsewhere ?gen=v5.2 gets the gated default
-  process.env.NODE_ENV = "production";
-  assert.deepEqual((await (await request({ body: "neutral", slot: "top", gen: "v5.2" })).json()).filter(item => !item.withheld).map(item => item.fit.garment), ["tshirt-v5.3", "tshirt-v5.3"], "no legacy sizes outside development");
+  // Sprint 3.7 removed the legacy v5.2 set: ?gen=v5.2 is ignored in every environment and sizes-v5.2/ is never read
+  for (const environment of ["production", "development"]) {
+    process.env.NODE_ENV = environment;
+    const legacyItems = await (await request({ body: "neutral", slot: "top", gen: "v5.2" })).json();
+    assert.deepEqual(legacyItems.filter(item => !item.withheld).map(item => item.fit.garment), ["tshirt-v5.3", "tshirt-v5.3"], `no legacy sizes (${environment})`);
+    assert.ok(legacyItems.every(item => !item.glb?.includes("gen=")), "no gen parameter in the links");
+  }
   process.env.NODE_ENV = "development";
-  const legacyItems = await (await request({ body: "neutral", slot: "top", gen: "v5.2" })).json();
-  assert.ok(!legacyItems.some(item => item.withheld), "the withheld folder belongs to sizes/ only");
-  assert.deepEqual(legacyItems.map(item => [item.size, item.fit.garment]), [["S", "tshirt-v5.2"], ["M", "tshirt-v5.2"]]); assert.match(legacyItems[0].glb, /gen=v5\.2/);
-  assert.equal((await request({ body: "neutral", slot: "top", gen: "v5.2", size: "M", asset: "glb" })).status, 200);
   assert.deepEqual((await (await request({ body: "neutral", slot: "top", gen: "v4" })).json()).filter(item => !item.withheld).map(item => item.fit.garment), ["tshirt-v5.3", "tshirt-v5.3"], "unknown generations fall back to the default");
   assert.deepEqual([items[0].fit.regions.chest.clamped, items[0].fit.regions.waist.clamped, items[0].fit.regions.hips.clamped], [true, true, true]);
   const glb = await request({ body: "neutral", slot: "top", size: "M", asset: "glb" });

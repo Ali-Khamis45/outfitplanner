@@ -239,11 +239,45 @@ def corner_keys(faces: np.ndarray, panel: np.ndarray, seams: set[tuple[int, int]
     return np.stack([np.repeat(panel, 3).astype(float), group.astype(float)], axis=1).reshape(-1, 3, 2)
 
 
-def shirt_seams(vertices: np.ndarray, faces: np.ndarray, region: np.ndarray) -> tuple[np.ndarray, set[tuple[int, int]], dict[str, Any]]:
+def absorb_region_islands(faces: np.ndarray, fr: np.ndarray) -> tuple[np.ndarray, int]:
+    """Sprint 3.7: each region keeps its largest edge-connected piece; any other piece (an island of sleeve-labelled
+    faces inside the torso, or the reverse) takes the region it shares most edges with. Graded shoulders (a wide chest
+    under a narrower sleeve) left such islands at the armpit: the lowest armhole vertex then sat on an island with no
+    path to the hem, or the island punched a hole in the back panel. Returns the cleaned labels and the faces moved;
+    labels without islands come back unchanged."""
+    fr = np.array(fr)
+    edges, face_edges = _edges(faces)
+    owner = np.full((len(edges), 2), -1)
+    for f in range(len(faces)):
+        for e in face_edges[f]:
+            owner[e, 0 if owner[e, 0] < 0 else 1] = f
+    pairs = owner[owner[:, 1] >= 0]
+    moved = 0
+    for _ in range(8):
+        same = fr[pairs[:, 0]] == fr[pairs[:, 1]]
+        graph = sparse.coo_matrix((np.ones(same.sum()), (pairs[same, 0], pairs[same, 1])), shape=(len(faces), len(faces)))
+        _, label = connected_components(graph, directed=False)
+        counts = np.bincount(label)
+        keep = {int(r): int(max(np.unique(label[fr == r]), key=lambda k: counts[k])) for r in np.unique(fr)}
+        island = np.array([label[f] != keep[int(fr[f])] for f in range(len(faces))])
+        if not island.any():
+            break
+        for k in np.unique(label[island]):
+            members = label == k
+            touching = np.concatenate([fr[pairs[:, 1]][members[pairs[:, 0]] & ~members[pairs[:, 1]]], fr[pairs[:, 0]][members[pairs[:, 1]] & ~members[pairs[:, 0]]]])
+            if len(touching):
+                fr[members] = np.bincount(touching).argmax()
+                moved += int(members.sum())
+    return fr, moved
+
+
+def shirt_seams(vertices: np.ndarray, faces: np.ndarray, region: np.ndarray, absorb_islands: bool = False) -> tuple[np.ndarray, set[tuple[int, int]], dict[str, Any]]:
     """Panels (index into SHIRT_PANELS per face) and seam edges of a T-shirt (regions: 0 torso, 1 left, 2 right sleeve)."""
     V = np.asarray(vertices, dtype=np.float64)
-    fr = face_regions(faces, region)
-    torso_faces, report = faces[fr == 0], {}
+    fr, report = face_regions(faces, region), {}
+    if absorb_islands:  # Sprint 3.7 sizes; off elsewhere, so the base garments and personal fits regenerate byte for byte
+        fr, report["region_islands_absorbed"] = absorb_region_islands(faces, fr)
+    torso_faces = faces[fr == 0]
     seams = _region_border(faces, fr, np.array([True, False, False, False, False, False, False, False]))
     cuts: set[tuple[int, int]] = set()
     loops = boundary_loops(faces, len(V))
@@ -405,7 +439,7 @@ def euler_characteristic(faces: np.ndarray) -> int:
     return int(len(np.unique(faces)) - len(edges) + len(faces))
 
 
-def cut(garment: Any, kind: str) -> tuple[Any, dict[str, Any]]:
+def cut(garment: Any, kind: str, absorb_islands: bool = False) -> tuple[Any, dict[str, Any]]:
     """A copy of the garment whose per-corner keys (corner_uv) split it along the pattern seams: tshirt.assemble then
     duplicates exactly the seam vertices, and the outer layer's UV holds (panel, fan group) until uv_layout.relayout_panels
     replaces it. Raises if a panel is not one disk-like piece (it could not be flattened)."""
@@ -413,7 +447,7 @@ def cut(garment: Any, kind: str) -> tuple[Any, dict[str, Any]]:
 
     seams_of = shirt_seams if kind == "tshirt" else pants_seams
     names = SHIRT_PANELS if kind == "tshirt" else PANTS_PANELS
-    panel, seams, report = seams_of(garment.vertices, garment.faces, garment.region)
+    panel, seams, report = shirt_seams(garment.vertices, garment.faces, garment.region, absorb_islands) if kind == "tshirt" else seams_of(garment.vertices, garment.faces, garment.region)
     keys = corner_keys(garment.faces, panel, seams)
     split = replace(garment, corner_uv=keys)
     # topology of every panel after the split (as assemble will build it)

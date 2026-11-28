@@ -32,11 +32,11 @@ export function parseWardrobe(value: unknown): Wardrobe {
 }
 export function exampleWardrobe(): Wardrobe {
   const examples: [string, Category, string, string | null, string, string, string, number, number, string[], string[]][] = [
-    ["Navy everyday tee", "top", "t-shirt", "tshirt-v5.2", "navy", "#1F2A44", "cotton", 2, 1, ["spring", "summer"], ["casual", "work"]],
-    ["Chalk cotton tee", "top", "t-shirt", "tshirt-v5.2", "chalk", "#e7e2d6", "cotton", 2, 1, ["spring", "summer"], ["casual"]],
+    ["Navy everyday tee", "top", "t-shirt", "tshirt-v5.3", "navy", "#1F2A44", "cotton", 2, 1, ["spring", "summer"], ["casual", "work"]],
+    ["Chalk cotton tee", "top", "t-shirt", "tshirt-v5.3", "chalk", "#e7e2d6", "cotton", 2, 1, ["spring", "summer"], ["casual"]],
     ["Moss straight pants", "bottom", "trousers", "pants-basic-v2", "moss", "#777f69", "cotton", 3, 3, ["spring", "autumn"], ["casual", "work"]],
     ["Ink everyday pants", "bottom", "trousers", "pants-basic-v2", "ink", "#303338", "cotton", 3, 2, ["spring", "summer", "autumn"], ["casual", "work"]],
-    ["Sand cotton tee", "top", "t-shirt", "tshirt-v5.2", "sand", "#c3ae92", "cotton", 2, 1, ["spring", "summer"], ["casual"]],
+    ["Sand cotton tee", "top", "t-shirt", "tshirt-v5.3", "sand", "#c3ae92", "cotton", 2, 1, ["spring", "summer"], ["casual"]],
     ["Slate straight pants", "bottom", "trousers", "pants-basic-v2", "slate", "#85888a", "cotton", 3, 3, ["autumn", "winter"], ["work"]],
   ];
   return { version: 1, items: examples.map(([name, category, type, template, color, hex, material, formality, warmth, seasons, occasions], i) => ({ id: `example-${i + 1}`, name, category, type, template, colors: [{ name: color, hex, share: 1 }], pattern: "solid", material, formality, warmth, seasons, occasions, size: "M", photo: "", added_at: "2026-11-13", last_worn: null, times_worn: 0, favorite: false, notes: "" })), outfits: [] };

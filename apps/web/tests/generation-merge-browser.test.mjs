@@ -11,11 +11,13 @@ try {
   await b.send('Page.navigate',{url:'http://localhost:3100/try-on?gen=v5.3'});
   await b.waitFor('document.querySelector(".try-viewport.ready")','explicit default');
   assert.ok(!(await b.evaluate('document.body.innerText.includes("legacy, ungated")')));
+  // Sprint 3.7 removed the legacy v5.2 set: ?gen=v5.2 shows the default, and the lab has no generation selector
   await b.send('Page.navigate',{url:'http://localhost:3100/try-on?gen=v5.2'});
-  await b.waitFor('document.querySelector(".try-viewport.ready") && document.body.innerText.includes("legacy, ungated")','legacy notice');
+  await b.waitFor('document.querySelector(".try-viewport.ready")','gen=v5.2 ignored');
+  assert.ok(!(await b.evaluate('document.body.innerText.includes("legacy, ungated")')));
   await b.send('Page.navigate',{url:'http://localhost:3100/lab'});
-  await b.waitFor('document.querySelector("#generation-select")?.value === "v5.3"','lab default');
-  assert.ok(await b.evaluate('[...document.querySelector("#generation-select").options].some(o=>o.value==="v5.2" && o.textContent.includes("legacy, ungated"))'));
+  await b.waitFor('document.querySelector("#garment-select")','lab ready');
+  assert.equal(await b.evaluate('document.querySelector("#generation-select")'),null);
   assert.deepEqual(b.errors,[]);
-  console.log('PASS default v5.3/pants-v3.1, real neutral gate states, explicit v5.3, and dev-only legacy labels');
+  console.log('PASS default v5.3/pants-v3.1, real neutral gate states, explicit v5.3, ?gen=v5.2 ignored, no lab generation selector');
 } finally {await b.close();}

@@ -64,6 +64,32 @@ def _smooth_envelope(values: np.ndarray, step_m: float, falloff_m: float) -> np.
     return out
 
 
+MEASURED_MIN_PUSH_M = 0.0005  # Sprint 3.7: the smallest push of a vertex that is short of clearance
+
+
+def _measured_need(envelope: Any, points: np.ndarray, direction: np.ndarray, short: np.ndarray, required: float, limit_m: float = 0.25, steps: int = 16) -> np.ndarray:
+    """Sprint 3.7: per vertex, the smallest push along `direction` after which the envelope reads `required` clearance,
+    by bisection (resolution limit_m / 2^steps = 4 um). The first-order estimate deficit / (normal . direction) trusted
+    the normal of the one nearest face: where a loose pants size folds at the waist, a face slanted 66 deg from radial
+    turned a 4.4 cm deficit into a 10.9 cm push at one spot of the personal S shirt, a one-sided bulge that tilted the
+    front panel's UVs. The clearance along the push is taken as monotone (nested waistbands); a vertex still short at
+    limit_m keeps limit_m and is counted by the caller's final check."""
+    need = np.zeros(len(points))
+    index = np.flatnonzero(short)
+    if not len(index):
+        return need
+    low, high = np.zeros(len(index)), np.full(len(index), limit_m)
+    for _ in range(steps):
+        middle = (low + high) / 2
+        signed, _, _ = envelope.query(points[index] + direction[index] * middle[:, None])
+        clear = signed >= required
+        high, low = np.where(clear, middle, high), np.where(clear, low, middle)
+    # The envelope's distance jumps where the nearest face changes, so a short vertex can read clear after a few
+    # micrometres; every short vertex moves at least MEASURED_MIN_PUSH_M, or push_over would treat it as done.
+    need[index] = np.maximum(high, MEASURED_MIN_PUSH_M)
+    return need
+
+
 def push_over(garment: Any, envelope: Any, top_y: float, rules: Any, falloff_m: float | None = None) -> dict[str, Any]:
     """Push the shirt's torso clear of the pants envelope below top_y, without folding it.
 
@@ -98,6 +124,8 @@ def push_over(garment: Any, envelope: Any, top_y: float, rules: Any, falloff_m: 
         # horizontal push that clears the deficit along the envelope normal (normals near-vertical count at most 3x)
         along = np.maximum(np.einsum("ij,ij->i", normals, direction), 1 / 3)
         need = np.where(in_band, np.clip(required - signed, 0.0, None) / along, 0.0)
+        if getattr(envelope, "line_search", False):  # Sprint 3.7: the smallest horizontal push that clears, measured
+            need = _measured_need(envelope, vertices[reach], direction, in_band & (signed < required), required)
         rounds.append({"vertices_short": int((need > 1e-5).sum()), "max_need_m": float(need.max()) if len(need) else 0.0})
         if not (need > 1e-5).any():
             break
@@ -154,8 +182,9 @@ def fit_shirt(body: RestBody, spec: ShirtSpec, base_rules: Any, iterations: int 
 
     m = body_measurements(body)
     hem_y = m["shoulder_y"] - spec.length_m
-    spec_shoulder = base_rules.ease_shoulder_m + spec.chest_grade_m  # the size's own (graded) eases
-    spec_sleeve = base_rules.ease_sleeve_m + spec.chest_grade_m / 2
+    # the size's own (graded) eases; Sprint 3.7 grading may grade the shoulder and sleeve slower than the chest
+    spec_shoulder = base_rules.ease_shoulder_m + (spec.chest_grade_m if spec.shoulder_grade_m is None else spec.shoulder_grade_m)
+    spec_sleeve = base_rules.ease_sleeve_m + (spec.chest_grade_m / 2 if spec.sleeve_grade_m is None else spec.sleeve_grade_m)
     holds = {"shoulder_m": max(0.0, base_rules.ease_shoulder_m - spec_shoulder), "sleeve_m": max(0.0, base_rules.ease_sleeve_m - spec_sleeve), "spec_shoulder_ease_m": spec_shoulder}
     rules = replace(base_rules, hem_below_hip_m=m["hip_y"] - hem_y, ease_shoulder_m=max(base_rules.ease_shoulder_m, spec_shoulder), ease_sleeve_m=max(base_rules.ease_sleeve_m, spec_sleeve),
                     ease_chest_m=clamp_ease((spec.chest_m - m["chest_m"]) / (2 * 3.141592653589793)), ease_waist_m=clamp_ease((spec.chest_m - m["waist_m"]) / (2 * 3.141592653589793)) * 0.5,
@@ -186,6 +215,8 @@ def fit_shirt(body: RestBody, spec: ShirtSpec, base_rules: Any, iterations: int 
 def fit_pants(body: RestBody, spec: PantsSpec, base_rules: Any, iterations: int = 3) -> tuple[Any, Any, dict[str, Any]]:
     from pants import design_pants, pants_landmarks
 
+    if spec.rule_overrides:  # Sprint 3.7 grading: this size's own rise / crotch settings
+        base_rules = replace(base_rules, **spec.rule_overrides)
     m = body_measurements(body)
     marks = pants_landmarks(body, base_rules)
     spec_hem_y = marks["seam_y"] - spec.inseam_m

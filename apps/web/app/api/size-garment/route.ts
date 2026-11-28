@@ -2,7 +2,7 @@ import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { compressedGlbResponse } from "../../../lib/garment/assetResponse.ts";
 import { parseFitMap, SIZES, type Size } from "../../../lib/garment/fitMap.ts";
-import { GENERATIONS, generationQuery, parseGeneration } from "../../../lib/garment/generation.ts";
+import { DEFAULT_GENERATION, GENERATIONS } from "../../../lib/garment/generation.ts";
 import { withheldSizes } from "../../../lib/garment/withheldSizes.ts";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ const missing = () => new Response(null, { status: 404, headers });
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const body = params.get("body"), slot = params.get("slot"), size = params.get("size"), asset = params.get("asset");
-  const generation = parseGeneration(params.get("gen")), { top, bottom, topSizesDir, bottomSizesDir } = GENERATIONS[generation], sizesDir = slot === "top" ? topSizesDir : bottomSizesDir;
+  const { top, bottom, topSizesDir, bottomSizesDir } = GENERATIONS[DEFAULT_GENERATION], sizesDir = slot === "top" ? topSizesDir : bottomSizesDir;
   const fixtures = params.get("fixtures") === "1";
   if (!body || !/^[a-zA-Z0-9_-]+$/.test(body) || (slot !== "top" && slot !== "bottom")) return missing();
   if (fixtures && (process.env.NODE_ENV !== "development" || body !== "neutral")) return missing();
@@ -37,7 +37,6 @@ export async function GET(request: Request) {
       try { fit = parseFitMap(JSON.parse(await readFile(fitFile, "utf8"))); } catch { continue; }
       if (fit.body !== body || fit.size !== match[2] || fit.garment !== match[1]) continue;
       const safe = new URLSearchParams({ slot, body, size: fit.size });
-      for (const [key, value] of Object.entries(generationQuery(generation))) safe.set(key, value);
       if (fixtures) safe.set("fixtures", "1");
       const info = await stat(path.join(root, `${fileBase}.glb`));
       const version = `${info.size}-${Math.trunc(info.mtimeMs)}`;
